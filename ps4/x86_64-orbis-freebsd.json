@@ -1,0 +1,63 @@
+{
+  "abi-return-struct-as-int": true,
+  "arch": "x86_64",
+  "cpu": "btver2",
+  "crt-objects-fallback": "false",
+  "crt-static-respected": true,
+  "data-layout": "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128",
+  "default-dwarf-version": 2,
+  "dynamic-linking": false,
+  "has-rpath": true,
+  "has-thread-local": true,
+  "linker-flavor": "gnu-cc",
+  "llvm-target": "x86_64-pc-freebsd12-elf",
+  "max-atomic-width": 64,
+  "metadata": {
+    "description": "64-bit FreeBSD",
+    "host_tools": true,
+    "standard_library_support": {
+      "default": [
+        "core",
+        "alloc",
+        "std"
+      ],
+      "supported": [
+        "core",
+        "alloc",
+        "std"
+      ]
+    },
+    "std": true,
+    "tier": 2
+  },
+  "os": "freebsd",
+  "plt-by-default": false,
+  "position-independent-executables": true,
+  "pre-link-args": {
+    "gnu-cc": [
+      "-m64"
+    ],
+    "gnu-lld-cc": [
+      "-m64"
+    ]
+  },
+  "relro-level": "off",
+  "stack-probes": {
+    "kind": "inline"
+  },
+  "supported-sanitizers": [
+    "address",
+    "memory",
+    "thread",
+    "cfi"
+  ],
+  "supports-xray": true,
+  "target-family": [
+    "unix"
+  ],
+  "target-pointer-width": 64,
+  "features": "+sse2,+sse3,+ssse3,+sse4.1,+sse4.2,+sse4a,+avx,+aes,+pclmul,+popcnt,+bmi1,+f16c,+lzcnt,+prfchw",
+  "panic-strategy": "abort",
+  "relocation-model": "pic",
+  "vendor": "sony"
+}

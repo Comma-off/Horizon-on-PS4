@@ -1,0 +1,13 @@
+[package]
+name = "horizon-ps4-smoke"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[[bin]]
+name = "horizon-ps4-smoke"
+path = "src/main.rs"
+
+[dependencies]
+horizon-guest-stack = { path = "../../crates/horizon-guest-stack" }

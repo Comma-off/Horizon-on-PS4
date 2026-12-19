@@ -56,7 +56,7 @@ use std::time::Instant;
 use winit::{dpi::PhysicalPosition, keyboard::KeyCode};
 
 /// How far the stick must lean to step focus.
-const STICK_STEP: f32 = 0.55;
+pub(super) const STICK_STEP: f32 = 0.55;
 /// Scrolls a step may try to reveal the next row of a list.
 const SCROLL_TRIES: u8 = 4;
 /// How far apart two rectangles may be and still be one widget found again (GUI pixels).

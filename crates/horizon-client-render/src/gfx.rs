@@ -47,6 +47,12 @@ fn entity_shader() -> String {
     )
 }
 
+/// Whether the PS4's /data/horizon/debug.txt asks for a test (`NAME=1`), to find what stops the
+/// graphics chip.
+fn asked(name: &str) -> bool {
+    cfg!(target_vendor = "sony") && std::env::var(name).as_deref() == Ok("1")
+}
+
 fn no_pack_hdr_gain(layered: bool, pack: bool, world: bool) -> bool {
     layered && !pack && world
 }
@@ -700,6 +706,7 @@ pub(crate) mod animate;
 mod arena;
 pub mod capture;
 mod celestial;
+mod gpu_probe;
 mod census;
 pub mod compositor;
 pub(crate) mod core_lightmap;
@@ -5342,9 +5349,12 @@ impl Renderer {
                     &sprite_constants,
                 )
             });
-        let multi_draw = device
-            .features()
-            .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
+        // The PS4's graphics chip stops at draws that read an index list. The shim turns the direct
+        // ones into quads (ps4/shim/horizon_gpu_edit.c), which it can't for indirect ones.
+        let multi_draw = !cfg!(target_vendor = "sony")
+            && device
+                .features()
+                .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE)
             && indirect_execution;
         let multi_draw_limit = native_multi_draw_limit(&adapter, multi_draw);
         let translucent = match &flat {
@@ -5916,6 +5926,9 @@ impl Renderer {
     }
 
     fn draw_hand_runs(&self, pass: &mut wgpu::RenderPass<'_>, quads: u32, first_vertex: i32) {
+        if asked("HORIZON_SKIP_HAND") {
+            return;
+        }
         if self.entity_dynamic.hand_runs.is_empty() {
             pass.set_bind_group(0, &self.hand_group, &[]);
             pass.draw_indexed(0..quads * 6, first_vertex, 0..1);
@@ -11414,6 +11427,9 @@ impl Renderer {
                 .oit
                 .as_ref()
                 .is_some_and(|o| o.ready_for(oit_expected_size));
+        // The PS4's graphics chip stops at draws that read an index list, so the quads of a section
+        // keep their order there; the sections are still drawn far to near.
+        let quads_unsorted = oit_unsorted || cfg!(target_vendor = "sony");
         self.translucent_draws.clear();
         let mut any_opaque_translucent = false;
         let mut oit_first_page: Option<(u32, Option<u32>)> = None;
@@ -11426,7 +11442,7 @@ impl Renderer {
             if let Some((index_page, index_start)) = s.sorted_indices {
                 any_opaque_translucent |= s.has_opaque_translucent;
                 let (page, first) = s.translucent_at;
-                if oit_unsorted && s.translucent <= self.index_quads {
+                if quads_unsorted && s.translucent <= self.index_quads {
                     // The cached order goes stale while sorting is skipped:
                     // forget it so the first classic frame after OIT resorts
                     // instead of reusing the pre-OIT order.
@@ -11496,7 +11512,7 @@ impl Renderer {
             if let Some((index_page, index_start)) = s.sorted_indices {
                 any_opaque_translucent |= s.has_opaque_translucent;
                 let (page, first) = s.translucent_at;
-                if oit_unsorted && s.translucent <= self.index_quads {
+                if quads_unsorted && s.translucent <= self.index_quads {
                     // As for sections above: the cached order goes stale
                     // while sorting is skipped under OIT.
                     s.sort.forget();
@@ -14930,8 +14946,7 @@ impl Renderer {
                                 pass.set_bind_group(0, &self.border_group, &[]);
                                 pass.set_vertex_buffer(0, self.border_vertices.slice(..));
                                 for &side in &b.sides {
-                                    let first = side as u32 * 6;
-                                    pass.draw_indexed(first..first + 6, 0, 0..1);
+                                    pass.draw_indexed(0..6, side as i32 * 4, 0..1);
                                 }
                             }
                         };
@@ -15217,8 +15232,7 @@ impl Renderer {
                 pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_vertex_buffer(0, self.border_vertices.slice(..));
                 for &side in &b.sides {
-                    let first = side as u32 * 6;
-                    pass.draw_indexed(first..first + 6, 0, 0..1);
+                    pass.draw_indexed(0..6, side as i32 * 4, 0..1);
                 }
                 pass.set_bind_group(0, &self.group, &[]);
             }

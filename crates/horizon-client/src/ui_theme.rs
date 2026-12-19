@@ -197,7 +197,8 @@ struct Cache {
     atlas: usize,
 }
 thread_local! {
-    static CACHE: RefCell<Option<Cache>> = const { RefCell::new(None) };
+    // Boxed: 11 KiB that every thread would otherwise carry, when only the render thread draws text.
+    static CACHE: RefCell<Option<Box<Cache>>> = const { RefCell::new(None) };
 }
 /// Reloaded atlases can occupy the same address with empty run-time slots.
 pub fn reset_atlas() {
@@ -207,12 +208,14 @@ fn with_cache<R>(atlas: &HudAtlas, f: impl FnOnce(&mut Cache) -> R) -> R {
     CACHE.with(|c| {
         let mut c = c.borrow_mut();
         let id = atlas as *const HudAtlas as usize;
-        let cache = c.get_or_insert_with(|| Cache {
-            fonts: Fonts::load(),
-            entries: HashMap::new(),
-            shelf: (0, 0, 0),
-            pending: Vec::new(),
-            atlas: id,
+        let cache = c.get_or_insert_with(|| {
+            Box::new(Cache {
+                fonts: Fonts::load(),
+                entries: HashMap::new(),
+                shelf: (0, 0, 0),
+                pending: Vec::new(),
+                atlas: id,
+            })
         });
         if cache.atlas != id {
             cache.atlas = id;
@@ -1103,13 +1106,13 @@ mod tests {
     /// (unit tests otherwise take the design system's).
     fn without_fonts(atlas: &HudAtlas) {
         CACHE.with(|c| {
-            *c.borrow_mut() = Some(Cache {
+            *c.borrow_mut() = Some(Box::new(Cache {
                 fonts: None,
                 entries: HashMap::new(),
                 shelf: (0, 0, 0),
                 pending: Vec::new(),
                 atlas: atlas as *const HudAtlas as usize,
-            })
+            }))
         });
     }
 

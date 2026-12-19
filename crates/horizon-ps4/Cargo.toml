@@ -1,0 +1,23 @@
+[package]
+name = "horizon-ps4"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "PlayStation 4 (Orbis OS) platform runtime: DualShock 4 ScePad, SceAudioOut, SceImeDialog, and storage layout"
+
+[dependencies]
+horizon-client-input = { path = "../horizon-client-input", default-features = false }
+horizon-hooks = { path = "../horizon-hooks" }
+horizon-prepare = { path = "../horizon-prepare" }
+log = "0.4"
+serde_json = "1"
+sha1 = "0.10"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+# The engine's audio output hook, which only the console's SceAudioOut plugs into.
+[target.'cfg(target_vendor = "sony")'.dependencies]
+horizon-client-render = { path = "../horizon-client-render", default-features = false }
+
+[lints]
+workspace = true

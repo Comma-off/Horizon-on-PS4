@@ -52,3 +52,7 @@ horizon-world = { path = "../horizon-world" }
 tempfile = "3"
 horizon-core = { path = "../horizon-core" }
 serde_json = "1"
+
+# The PS4 (Orbis OS) port's platform runtime: pad, audio, folders (ps4/README.md).
+[target.'cfg(target_vendor = "sony")'.dependencies]
+horizon-ps4 = { path = "../horizon-ps4" }

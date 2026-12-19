@@ -436,7 +436,8 @@ impl WorldPrimitives {
                 pass.set_pipeline(&self.quad_pipelines[through]);
                 pass.set_vertex_buffer(0, self.quads.slice(..));
                 pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(quad_range.start * 6..quad_range.end * 6, 0, 0..1);
+                let quads = quad_range.end - quad_range.start;
+                pass.draw_indexed(0..quads * 6, (quad_range.start * 4) as i32, 0..1);
             }
             if !line_range.is_empty() {
                 pass.set_pipeline(&self.line_pipelines[through]);

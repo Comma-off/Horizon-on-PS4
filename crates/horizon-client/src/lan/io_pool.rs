@@ -396,15 +396,19 @@ fn pool() -> Result<&'static Pool, String> {
 fn start(threads: usize) -> std::io::Result<Pool> {
     let mut workers = Vec::new();
     for n in 0..threads {
-        let poll = Poll::new()?;
+        let at = |step: &'static str| {
+            move |e: std::io::Error| std::io::Error::new(e.kind(), format!("{step}: {e}"))
+        };
+        let poll = Poll::new().map_err(at("event queue"))?;
         let worker = Arc::new(Worker {
-            waker: Waker::new(poll.registry(), WAKER)?,
+            waker: Waker::new(poll.registry(), WAKER).map_err(at("waker"))?,
             inbox: Mutex::default(),
             load: AtomicUsize::new(0),
         });
         let mine = worker.clone();
         // Payload handlers of wasm mods run on these threads (the server's network root).
-        horizon_guest_stack::spawn(format!("horizon-net-{n}"), move || run(poll, &mine))?;
+        horizon_guest_stack::spawn(format!("horizon-net-{n}"), move || run(poll, &mine))
+            .map_err(at("thread"))?;
         workers.push(worker);
     }
     Ok(Pool { workers })

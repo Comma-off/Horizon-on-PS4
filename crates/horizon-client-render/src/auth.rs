@@ -5,7 +5,7 @@
 //! process's memory: it is never logged, printed or written anywhere.
 use std::{
     path::Path,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
@@ -123,14 +123,24 @@ impl AuthSession {
     }
 }
 
-static CURRENT: OnceLock<Arc<AuthSession>> = OnceLock::new();
+static CURRENT: std::sync::RwLock<Option<Arc<AuthSession>>> = std::sync::RwLock::new(None);
 
-/// The account this game was started with (set once at start).
+/// Sets or updates the active account session (at startup or live from the PS4 Console Hub).
 pub fn set_current(session: AuthSession) {
-    let _ = CURRENT.set(Arc::new(session));
+    if let Ok(mut guard) = CURRENT.write() {
+        *guard = Some(Arc::new(session));
+    }
 }
+
+/// Clears the active account session (sign-out).
+pub fn clear_current() {
+    if let Ok(mut guard) = CURRENT.write() {
+        *guard = None;
+    }
+}
+
 pub fn current() -> Option<Arc<AuthSession>> {
-    CURRENT.get().cloned()
+    CURRENT.read().ok().and_then(|guard| guard.clone())
 }
 
 /// The longest wait a `Retry-After` header may ask for: enough for the

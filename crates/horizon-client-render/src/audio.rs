@@ -7,6 +7,7 @@
 //! direct as OpenAL does.
 pub(crate) mod capture;
 mod hrtf;
+pub mod pcm_sink;
 mod streams;
 
 use crate::Result;
@@ -503,6 +504,8 @@ struct Decode {
     path: String,
     channel: ChannelId,
     looping: bool,
+    /// When the sound was asked for.
+    asked: std::time::Instant,
 }
 /// Give a channel waiting on its sound the decoded samples and start it, as
 /// the buffer future attaching and playing the source. A failed load stops
@@ -749,12 +752,10 @@ impl Drop for StreamDecode {
 /// A thread of its own holds cpal's stream: CoreAudio's is not `Send`, and a `Game`, which holds its
 /// `Audio`, has to be, since regions move server games between threads. Dropping this stops that
 /// thread and waits for it, so the device is let go before a new stream opens, as before.
-#[cfg(feature = "audio")]
 struct Stream {
     stop: Option<std::sync::mpsc::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
-#[cfg(feature = "audio")]
 impl Drop for Stream {
     fn drop(&mut self) {
         drop(self.stop.take());
@@ -763,8 +764,6 @@ impl Drop for Stream {
         }
     }
 }
-#[cfg(not(feature = "audio"))]
-type Stream = std::convert::Infallible;
 /// A level sound retained for the network broadcaster, in playback order.
 #[derive(Clone, Debug)]
 pub struct CapturedSound {
@@ -1362,6 +1361,14 @@ impl Backend for MixerBackend {
                             samples
                         });
                         attach(&mixer, job.channel, samples, job.looping);
+                        // The PS4's disk and cores are slow enough for this to be heard.
+                        if cfg!(target_vendor = "sony") {
+                            log::info!(
+                                "Sound {} loaded {} ms after it was asked for",
+                                job.path,
+                                job.asked.elapsed().as_millis()
+                            );
+                        }
                     }
                 })
                 .is_err()
@@ -1377,6 +1384,7 @@ impl Backend for MixerBackend {
             path,
             channel,
             looping,
+            asked: std::time::Instant::now(),
         };
         if self.decoder.as_ref().unwrap().try_send(job).is_err() {
             self.stop(channel);
@@ -2785,9 +2793,80 @@ impl Audio {
             }
         }
     }
+    /// Without cpal, the platform's registered [`pcm_sink`] if there is one, fed from a
+    /// thread of its own that mixes one grain and blocks on the port, as cpal's callback would.
     #[cfg(not(feature = "audio"))]
     fn open_output(mixer: Arc<Mutex<Mixer>>, target: &str) -> Result<Stream> {
-        Self::open_named(mixer, target).and_then(|candidate| match candidate {})
+        // About 11 ms at 48 kHz: the port holds one grain while the next is mixed, so a sound is
+        // heard two or three grains after it starts.
+        const FRAMES: usize = 512;
+        let Some(sink) = pcm_sink::sink() else {
+            return Self::open_named(mixer, target).and_then(|candidate| match candidate {});
+        };
+        if std::env::var_os("HORIZON_NO_AUDIO").is_some() {
+            return Err("audio off: HORIZON_NO_AUDIO is set".into());
+        }
+        let (opened_tx, opened_rx) = std::sync::mpsc::channel();
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::Builder::new()
+            .name("Audio output".into())
+            .spawn(move || {
+                let mut port = match sink.open(FRAMES) {
+                    Ok(port) => port,
+                    Err(e) => {
+                        let _ = opened_tx.send(Err(e));
+                        return;
+                    }
+                };
+                let channels = usize::from(port.channels());
+                let rate = port.rate();
+                if let Ok(mut m) = mixer.lock() {
+                    m.prepare_hrtf(channels, rate);
+                    m.output = Some(AudioOutput {
+                        device_name: port.name(),
+                        sample_rate: rate,
+                        channels: port.channels(),
+                        sample_format: "f32".to_owned(),
+                    });
+                }
+                log::info!("Sound output: {} at {rate} Hz, {channels} channels", port.name());
+                let _ = opened_tx.send(Ok(()));
+                let mut scratch = vec![0.0f32; FRAMES * channels];
+                // Until the `Audio` lets go of it: its sender drops.
+                while let Err(std::sync::mpsc::TryRecvError::Empty) = stopped.try_recv() {
+                    match mixer.lock() {
+                        Ok(mut m) => {
+                            mix(&mut m, &mut scratch, channels, rate);
+                            m.output_frames += FRAMES as u64;
+                            if let Some(producer) = &m.capture {
+                                producer.push(&scratch);
+                            }
+                        }
+                        Err(_) => scratch.fill(0.0),
+                    }
+                    if let Err(e) = port.write(&scratch) {
+                        log::warn!("audio output: {e}");
+                        break;
+                    }
+                }
+                if let Ok(mut m) = mixer.lock() {
+                    m.output = None;
+                }
+            })?;
+        match opened_rx.recv() {
+            Ok(Ok(())) => Ok(Stream {
+                stop: Some(stop),
+                thread: Some(thread),
+            }),
+            Ok(Err(e)) => {
+                let _ = thread.join();
+                Err(e.into())
+            }
+            Err(_) => {
+                let _ = thread.join();
+                Err("the audio output thread stopped".into())
+            }
+        }
     }
     #[cfg(feature = "audio")]
     fn open_named(mixer: Arc<Mutex<Mixer>>, target: &str) -> Result<OpenedOutput> {

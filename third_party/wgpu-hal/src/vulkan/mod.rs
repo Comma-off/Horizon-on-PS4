@@ -1631,6 +1631,10 @@ impl crate::Queue for Queue {
                 wait_semaphores.push_wait(sem, vk::PipelineStageFlags::TOP_OF_PIPE);
             }
 
+            if let Some(sem) = semaphores.get_previous_submit_wait_semaphore() {
+                wait_semaphores.push_wait(sem, vk::PipelineStageFlags::TOP_OF_PIPE);
+            }
+
             // Get a semaphore to signal when we're done writing to this surface
             // image. Presentation of this image will wait for this.
             let signal_semaphore = semaphores.get_submit_signal_semaphore(&self.device)?;

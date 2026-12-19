@@ -15,6 +15,12 @@ pub trait FallbackBackend: Sync {
     fn poll(&self) -> Option<(PadState, Option<String>)>;
     /// The one log line when the fallback takes over, naming the controller it reads.
     fn log_adopted(&self, name: Option<&str>);
+    /// Drives the pad's motors, `0.0..=1.0` each, for `millis` (the backend stops them on a
+    /// later [`Self::poll`]); `(0.0, 0.0)` stops them now. A backend without motors keeps the
+    /// default, which does nothing.
+    fn rumble(&self, strong: f32, weak: f32, millis: u32) {
+        let _ = (strong, weak, millis);
+    }
 }
 
 static BACKEND: Slot<dyn FallbackBackend> = Slot::new();

@@ -30,9 +30,10 @@ pub fn is_native_record(record: &[u8]) -> bool {
 }
 
 thread_local! {
-    static ZSTD_ENCODER: RefCell<CompressContext> = RefCell::new(
+    // Boxed: 13 KiB that every thread would otherwise carry, whether it encodes or not.
+    static ZSTD_ENCODER: RefCell<Box<CompressContext>> = RefCell::new(Box::new(
         CompressContext::new(DEFAULT_ZSTD_LEVEL).expect("valid default zstd level")
-    );
+    ));
     static ZSTD_DECODER: RefCell<DecompressContext> = RefCell::new(DecompressContext::new());
 }
 

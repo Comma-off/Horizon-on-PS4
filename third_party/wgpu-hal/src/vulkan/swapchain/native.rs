@@ -882,6 +882,11 @@ impl SwapchainAcquireSemaphore {
     }
 }
 
+/// Whether a present may wait on one semaphore only. The PS4's RADV copies a lone one into the
+/// swapchain's, but merges several through sync files, which it doesn't have: it calls a null
+/// function. There, each submission for an image waits on the one before, and the present on the last.
+const PRESENT_WAITS_ON_LAST: bool = cfg!(target_vendor = "sony");
+
 #[derive(Debug)]
 struct SwapchainPresentSemaphores {
     /// A pool of semaphores for ordering presentation after drawing.
@@ -982,7 +987,12 @@ impl SwapchainPresentSemaphores {
     ///
     /// [`vkQueueSubmit`]: https://registry.khronos.org/vulkan/specs/1.3-extensions/html/vkspec.html#vkQueueSubmit
     fn get_present_wait_semaphores(&mut self) -> Vec<vk::Semaphore> {
-        self.present[0..self.present_index].to_vec()
+        let first = if PRESENT_WAITS_ON_LAST {
+            self.present_index.saturating_sub(1)
+        } else {
+            0
+        };
+        self.present[first..self.present_index].to_vec()
     }
 
     unsafe fn destroy(&self, device: &ash::Device) {
@@ -1032,6 +1042,16 @@ impl<'a> SwapchainSubmissionSemaphoreGuard for NativeSwapchainSubmissionSemaphor
     fn get_acquire_wait_semaphore(&mut self) -> Option<SemaphoreType> {
         self.acquire_semaphore_guard
             .get_acquire_wait_semaphore()
+            .map(SemaphoreType::Binary)
+    }
+
+    fn get_previous_submit_wait_semaphore(&mut self) -> Option<SemaphoreType> {
+        if !PRESENT_WAITS_ON_LAST {
+            return None;
+        }
+        self.present_semaphores_guard
+            .get_present_wait_semaphores()
+            .pop()
             .map(SemaphoreType::Binary)
     }
 

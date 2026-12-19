@@ -215,9 +215,9 @@ pub fn draw_ordered<'a>(
                 );
                 pass.set_bind_group(0, entities.group, &[]);
             } else {
-                let (first, last) = (span.start / 4 * 6, span.end / 4 * 6);
+                let (first, last) = (span.start / 4, span.end / 4);
                 pass.set_pipeline(entities.pipeline);
-                pass.draw_indexed(first..last, 0, 0..1);
+                pass.draw_indexed(0..(last - first) * 6, (first * 4) as i32, 0..1);
             }
         }
         let Some(run) = span.run else {

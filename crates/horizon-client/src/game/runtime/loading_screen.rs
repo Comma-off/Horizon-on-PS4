@@ -293,6 +293,8 @@ impl Loading {
             return;
         }
         self.poll_menu_realms(event_loop);
+        #[cfg(not(feature = "controllers"))]
+        self.poll_menu_pad(event_loop);
         if self.title_drawn
             && self
                 .options

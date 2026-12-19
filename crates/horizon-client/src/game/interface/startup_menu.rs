@@ -49,6 +49,8 @@ pub(super) struct StartupMenu {
     key_synthetic: bool,
     /// The screen the keyboard's focus is on (`key_screen`).
     key_screen: u64,
+    #[cfg(any(not(feature = "controllers"), test))]
+    pad: StartupPad,
     /// The screen (`Self::key_screen`) the title's click focus belongs to:
     /// another one in front drops it, as `Gui.setScreen` drops the focus of
     /// the screen it leaves (`Screen.clearFocus`).
@@ -58,6 +60,17 @@ pub(super) struct StartupMenu {
     /// Browse mods' worker (`mod_browser`).
     mod_jobs: super::mod_browser::Jobs,
     perf: horizon_client::telemetry::Session,
+}
+
+/// The registered fallback pad on this menu, in a build without the `controllers` feature: the game
+/// only reads it once it takes over, and loading takes long enough on a console to use the menu.
+#[cfg(any(not(feature = "controllers"), test))]
+#[derive(Default)]
+struct StartupPad {
+    edges: horizon_client::gamepad::Edges,
+    stick: Option<horizon_client::gamepad::Button>,
+    /// The direction held, and when it steps again.
+    repeat: Option<(horizon_client::gamepad::Button, Instant)>,
 }
 
 /// `QuickPlay.joinMultiplayerWorld`: an address the server list lacks is saved
@@ -216,6 +229,11 @@ impl StartupMenu {
         }
         if let Some(focus) = self.key_focus.take() {
             game.key_focus_adopt(focus, self.key_slider_edit);
+        }
+        // A button still down was pressed here: it isn't a new press in the game.
+        #[cfg(not(feature = "controllers"))]
+        {
+            game.pad.edges = std::mem::take(&mut self.pad.edges);
         }
     }
 
@@ -1159,6 +1177,140 @@ impl Loading {
             }
         }
         self.menu.key_synthetic = was;
+    }
+
+    /// Reads the registered pad and acts on it, once per loop iteration.
+    #[cfg(not(feature = "controllers"))]
+    pub(super) fn poll_menu_pad(&mut self, event_loop: &dyn EventLoopCtl) {
+        let state = horizon_client::gamepad::fallback::backend()
+            .filter(|_| self.settings.controller.enabled)
+            .and_then(|backend| backend.poll())
+            .map(|(state, _)| state)
+            .unwrap_or_default();
+        self.menu_pad_input(event_loop, &state, Instant::now());
+    }
+
+    /// The pad as the menu's keys: the D-pad and the left stick are the arrows, A is Enter, and B
+    /// and Start are Escape.
+    #[cfg(any(not(feature = "controllers"), test))]
+    fn menu_pad_input(
+        &mut self,
+        event_loop: &dyn EventLoopCtl,
+        state: &horizon_client::gamepad::PadState,
+        now: Instant,
+    ) {
+        use horizon_client::gamepad::{self, Button};
+        let (threshold, deadzone, delay, interval) = {
+            let c = &self.settings.controller;
+            (
+                c.trigger_threshold,
+                c.move_deadzone,
+                Duration::from_secs_f32(c.repeat_delay),
+                Duration::from_secs_f32(c.repeat_interval),
+            )
+        };
+        let mut presses = Vec::new();
+        for (button, down) in self.menu.pad.edges.update(state, threshold) {
+            if down {
+                presses.push(button);
+            } else if self.menu.pad.repeat.is_some_and(|(b, _)| b == button) {
+                self.menu.pad.repeat = None;
+            }
+        }
+        let stick = gamepad::stick_direction_held(
+            gamepad::radial(state.left, deadzone),
+            super::pad_menu::STICK_STEP,
+            self.menu.pad.stick,
+        );
+        if stick != self.menu.pad.stick {
+            if self.menu.pad.repeat.map(|(b, _)| b) == self.menu.pad.stick {
+                self.menu.pad.repeat = None;
+            }
+            self.menu.pad.stick = stick;
+            presses.extend(stick);
+        }
+        for button in presses {
+            let key = match button {
+                Button::DPadUp => KeyCode::ArrowUp,
+                Button::DPadDown => KeyCode::ArrowDown,
+                Button::DPadLeft => KeyCode::ArrowLeft,
+                Button::DPadRight => KeyCode::ArrowRight,
+                Button::South => KeyCode::Enter,
+                Button::East | Button::Start => KeyCode::Escape,
+                _ => continue,
+            };
+            if !matches!(key, KeyCode::Enter | KeyCode::Escape) {
+                self.menu.pad.repeat = Some((button, now + delay));
+            }
+            self.menu_pad_key(event_loop, key);
+        }
+        if let Some((button, at)) = self.menu.pad.repeat
+            && now >= at
+        {
+            self.menu.pad.repeat = Some((button, now + interval));
+            let key = match button {
+                Button::DPadUp => KeyCode::ArrowUp,
+                Button::DPadDown => KeyCode::ArrowDown,
+                Button::DPadLeft => KeyCode::ArrowLeft,
+                _ => KeyCode::ArrowRight,
+            };
+            self.menu_pad_key(event_loop, key);
+        }
+    }
+
+    /// A pad button as the key `key`, where `menu_event` would take that key.
+    #[cfg(any(not(feature = "controllers"), test))]
+    fn menu_pad_key(&mut self, event_loop: &dyn EventLoopCtl, key: KeyCode) {
+        if self.menu.pending.is_some() {
+            if key == KeyCode::Escape {
+                self.menu.pending = None;
+            }
+            return;
+        }
+        if self.gui.is_none() {
+            return;
+        }
+        if self.menu.win.is_some() {
+            if key == KeyCode::Escape {
+                self.menu.win = None;
+            }
+            return;
+        }
+        // With nothing focused, A shows the focus first, as it does in the game.
+        let unfocused = self.menu.key_focus.is_none()
+            && self.menu.key_origin.is_none()
+            && (self.menu.options_open
+                || self.menu.title.as_ref().is_some_and(|t| {
+                    !matches!(t.mode, horizon_client::title::Mode::MissingMods { .. })
+                }));
+        let key = if key == KeyCode::Enter && unfocused {
+            KeyCode::ArrowDown
+        } else {
+            key
+        };
+        if self.menu_key_focus(event_loop, key) {
+            return;
+        }
+        if self.menu.options_open {
+            // Any other key would be bound by a row waiting for one.
+            if key == KeyCode::Escape {
+                let atlas = &self.gui.as_ref().unwrap().atlas;
+                let events = self
+                    .menu
+                    .options
+                    .key(&mut self.settings, atlas, key, None);
+                self.menu_option_events(events);
+            }
+            return;
+        }
+        let batch = HudBatch::new(self.menu_size(), self.settings.gui_scale_inputs());
+        let action = self.menu.title_key_code(
+            PhysicalKey::Code(key),
+            None,
+            None,
+            (batch.width, batch.height),
+        );
+        self.menu_action(event_loop, action);
     }
 
     pub(super) fn menu_event(
@@ -2144,6 +2296,81 @@ mod tests {
         loading.title_drawn = false;
         loading.ui_at = Instant::now().checked_sub(Duration::from_secs(2));
         assert!(loading.ready_for_handoff());
+    }
+
+    #[test]
+    fn the_pad_works_the_menu_before_the_game_takes_over() {
+        use horizon_client::gamepad::{Button, PadState};
+        struct Loop;
+        impl EventLoopCtl for Loop {
+            fn exit(&self) {}
+            fn set_control_flow(&self, _: winit::event_loop::ControlFlow) {}
+        }
+        fn frame(loading: &mut Loading) {
+            let mut batch = HudBatch::scratch([1280, 720]);
+            loading.draw_menu(&mut batch);
+            loading.menu.frame_drawn((batch.width, batch.height));
+        }
+        let root = std::env::temp_dir().join("horizon-startup-menu-pad");
+        let (_send, receiver) = std::sync::mpsc::channel();
+        let mut loading = loading(receiver);
+        // Not a first launch, which opens the accessibility screen instead.
+        loading.settings.file.set(
+            "onboardAccessibility",
+            horizon_client::options_file::V::Bool(false),
+        );
+        loading.set_ui(
+            gui(&root),
+            root.clone(),
+            horizon_assets::resource_source::ResourceSource::directory(root),
+        );
+        let start = Instant::now();
+        let mut at = start;
+        let mut press = |loading: &mut Loading, button: Button| {
+            frame(loading);
+            let mut held = PadState::default();
+            held.set(button, true);
+            for state in [held, PadState::default()] {
+                at += Duration::from_millis(20);
+                loading.menu_pad_input(&Loop, &state, at);
+            }
+            frame(loading);
+        };
+        // The first press only shows the focus.
+        press(&mut loading, Button::South);
+        let first = loading.menu.key_focus.expect("a focused button").rect;
+        assert!(matches!(
+            loading.menu.title.as_ref().unwrap().mode,
+            horizon_client::title::Mode::Main
+        ));
+        press(&mut loading, Button::DPadDown);
+        let second = loading.menu.key_focus.expect("a focused button").rect;
+        assert!(second[1] > first[1], "down goes to a lower button");
+        press(&mut loading, Button::DPadUp);
+        assert_eq!(loading.menu.key_focus.unwrap().rect, first);
+        // The title's first button is Singleplayer; B comes back from it.
+        press(&mut loading, Button::South);
+        assert!(!matches!(
+            loading.menu.title.as_ref().unwrap().mode,
+            horizon_client::title::Mode::Main
+        ));
+        press(&mut loading, Button::East);
+        assert!(matches!(
+            loading.menu.title.as_ref().unwrap().mode,
+            horizon_client::title::Mode::Main
+        ));
+        // Held, the stick steps once, then again only after the repeat delay.
+        let tilted = PadState {
+            left: [0.0, -1.0],
+            ..PadState::default()
+        };
+        loading.menu_pad_input(&Loop, &PadState::default(), start);
+        loading.menu_pad_input(&Loop, &tilted, start);
+        let stepped = loading.menu.key_focus.map(|t| t.rect);
+        loading.menu_pad_input(&Loop, &tilted, start + Duration::from_millis(100));
+        assert_eq!(loading.menu.key_focus.map(|t| t.rect), stepped);
+        loading.menu_pad_input(&Loop, &tilted, start + Duration::from_millis(500));
+        assert_ne!(loading.menu.key_focus.map(|t| t.rect), stepped);
     }
 
     #[test]

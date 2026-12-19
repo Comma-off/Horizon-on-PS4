@@ -34,6 +34,7 @@
     "horizon-simd": "engine",
     "horizon-splitscreen": "engine",
     "horizon-gamecontroller": "platform",
+    "horizon-ps4": "platform",
     "horizon-gameplay": "engine",
     "horizon-items": "engine",
     "horizon-narrator": "engine",

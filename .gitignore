@@ -47,3 +47,7 @@
 
 # Crowdin's export, read by tools/crowdin_import.py: the lang files are the copy that ships.
 /l10n/
+
+# The PS4 port: its SDK and Rust toolchain, and the smoke test's build output.
+/.ps4-sdk/
+/ps4/smoke/target/

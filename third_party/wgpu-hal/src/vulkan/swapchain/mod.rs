@@ -119,6 +119,12 @@ pub(super) trait SwapchainSubmissionSemaphoreGuard {
     /// Gets semaphores to wait on before doing GPU work for this swapchain texture.
     fn get_acquire_wait_semaphore(&mut self) -> Option<SemaphoreType>;
 
+    /// Gets the semaphore the previous submission for this swapchain texture signals, if the next
+    /// one has to wait on it because a present can only wait on one semaphore.
+    fn get_previous_submit_wait_semaphore(&mut self) -> Option<SemaphoreType> {
+        None
+    }
+
     /// Gets the semaphore to signal when GPU work for this swapchain texture is complete.
     fn get_submit_signal_semaphore(
         &mut self,

@@ -864,6 +864,14 @@ impl Settings {
     }
     pub fn save(&self, path: &Path) {
         self.describe_for_crashes();
+        #[cfg(target_vendor = "sony")]
+        log::info!(
+            "Horizon settings: render distance {}, simulation distance {}, clouds {}, mipmaps {}",
+            self.render_distance,
+            self.simulation_distance,
+            self.clouds,
+            self.mipmap_levels
+        );
         if let Some(dir) = path.parent() {
             self.horizon.save(dir);
             // Written by its store below, with the other stores' own files.

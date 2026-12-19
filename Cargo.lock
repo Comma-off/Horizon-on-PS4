@@ -2796,6 +2796,7 @@ dependencies = [
  "horizon-mod-host",
  "horizon-mod-package",
  "horizon-protocol",
+ "horizon-ps4",
  "horizon-theme",
  "horizon-world",
  "serde_json",
@@ -3398,6 +3399,20 @@ dependencies = [
  "sha1 0.10.7",
  "sha2 0.10.9",
  "socket2 0.5.10",
+]
+
+[[package]]
+name = "horizon-ps4"
+version = "0.1.0"
+dependencies = [
+ "horizon-client-input",
+ "horizon-client-render",
+ "horizon-hooks",
+ "horizon-prepare",
+ "log",
+ "serde_json",
+ "sha1 0.10.7",
+ "ureq",
 ]
 
 [[package]]
@@ -8608,8 +8623,6 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
 dependencies = [
  "ahash",
  "android-activity",

@@ -68,6 +68,9 @@ pub(super) struct Pads {
     /// The real controllers and the DualSense's output.
     #[cfg(feature = "controllers")]
     devices: hardware::Devices,
+    /// How many presses `pad_log_presses` has logged.
+    #[cfg(not(feature = "controllers"))]
+    presses_logged: u8,
     /// The virtual pad of `horizon-ctl pad`.
     injected: PadState,
     /// The virtual pad was in use at the last poll.
@@ -257,21 +260,39 @@ impl<Id: Copy + Eq> Played<Id> {
     }
 }
 
-/// A build without the `controllers` feature (the server build, which must not need libudev): no
-/// hardware pads, only `horizon-ctl pad`'s virtual one.
+/// A build without the `controllers` feature: uses the registered platform fallback pad backend
+/// (e.g. `horizon-ps4`'s DualShock 4 `ScePad` reader on Orbis OS) when present, else virtual pad only.
 #[cfg(not(feature = "controllers"))]
 mod hardware {
     use super::{super::Game, Pads};
-    use horizon_client::gamepad::{PadState, Pulse, Rumble};
+    use horizon_client::controller_ui::Device;
+    use horizon_client::gamepad::{self, GlyphStyle, PadState, Pulse, Rumble};
     use serde_json::{Value, json};
 
     impl Pads {
         pub(super) fn read(&mut self) -> PadState {
+            if let Some(backend) = gamepad::fallback::backend()
+                && let Some((state, name)) = backend.poll()
+            {
+                if self.device.is_none() {
+                    let label = name.unwrap_or_else(|| "DualShock 4".to_owned());
+                    backend.log_adopted(Some(&label));
+                    self.style = GlyphStyle::PlayStation;
+                    self.device = Some(Device {
+                        name: label,
+                        vendor: None,
+                        product: None,
+                    });
+                }
+                return state;
+            }
+            // Unplugged (or never there): the next one to answer is adopted afresh.
+            self.device = None;
             PadState::default()
         }
         pub(in crate::game) fn release_hardware(&mut self) {}
         pub(super) fn active(&self) -> Option<PadId> {
-            None
+            self.device.as_ref().map(|_| 0)
         }
     }
 
@@ -324,12 +345,50 @@ mod hardware {
     }
 
     impl Game<'_> {
-        pub(super) fn pad_output_off(&mut self) {}
+        /// The first few presses, with what decides where they go: on a console the log is all
+        /// there is to tell a pad that says nothing from a game that doesn't listen.
+        pub(super) fn pad_log_presses(&mut self, edges: &[(gamepad::Button, bool)]) {
+            for (button, _) in edges.iter().filter(|(_, down)| *down) {
+                if self.pad.presses_logged == 12 {
+                    return;
+                }
+                self.pad.presses_logged += 1;
+                log::info!(
+                    "Controller press: {} (window focused {}, in a menu {}, menu focus {})",
+                    button.name(),
+                    self.focused,
+                    self.pad_in_menu(),
+                    self.pad.menu.focus.is_some()
+                );
+            }
+        }
+        pub(super) fn pad_output_off(&mut self) {
+            if let Some(backend) = gamepad::fallback::backend() {
+                backend.rumble(0.0, 0.0, 0);
+            }
+        }
         pub(super) fn pad_output_frame(&mut self) {}
-        pub(in crate::game) fn pad_close_output(&mut self) {}
-        pub(super) fn pad_vibrate(&mut self, _: Rumble, _: Pulse) {}
+        pub(in crate::game) fn pad_close_output(&mut self) {
+            self.pad_output_off();
+        }
+        pub(super) fn pad_vibrate(&mut self, _why: Rumble, pulse: Pulse) {
+            // `pad_rumble` has checked that vibration is on.
+            if let Some(backend) = gamepad::fallback::backend() {
+                let controller = &self.settings.controller;
+                let pulse =
+                    pulse.scaled(controller.vibration_strength, controller.impulse_strength);
+                backend.rumble(pulse.strong, pulse.weak, pulse.millis);
+            }
+        }
         pub(super) fn pad_devices_status(&self) -> Value {
-            json!({ "backend": false, "controllers": [] })
+            json!({
+                "backend": gamepad::fallback::backend().is_some(),
+                "controllers": self.pad.device.as_ref().map_or_else(Vec::new, |d| vec![json!({
+                    "name": d.name,
+                    "active": true,
+                    "mapping_source": "fallback"
+                })])
+            })
         }
     }
 }
@@ -559,6 +618,8 @@ impl Game<'_> {
             }
         }
         let edges = self.pad.edges.update(&state, threshold);
+        #[cfg(not(feature = "controllers"))]
+        self.pad_log_presses(&edges);
         if edges.iter().any(|(_, down)| *down) && self.pad_focused() {
             // The pad gets the press only when a physical button went down this poll: a
             // virtual stick merely tilted beside it must not lose the pad, and a virtual

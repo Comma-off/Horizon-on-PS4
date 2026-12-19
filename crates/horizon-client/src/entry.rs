@@ -18,6 +18,15 @@ impl Startup {
     }
 }
 
+static DEFAULT_ARGS: std::sync::OnceLock<Vec<std::ffi::OsString>> = std::sync::OnceLock::new();
+
+/// Arguments the platform puts ahead of the command line's, before [`prepare`]: a port whose
+/// machine has no command line (a console) gives its folders and window this way. The command
+/// line's own arguments come after, so they still win. Only the first call counts.
+pub fn set_default_args(args: Vec<std::ffi::OsString>) {
+    let _ = DEFAULT_ARGS.set(args);
+}
+
 /// Holder mode runs first. The game's sole Options validation reads arguments/environment
 /// and resource marker metadata only: no logging, account loading, mods or worker threads.
 /// Account IO, cwd changes and command registration remain in Options::read, after leases.
@@ -26,7 +35,10 @@ pub fn prepare() -> Startup {
     horizon_mod_package::holder::enter();
     game::exit_if_supervisor_is_gone();
     let result: crate::Result<_> = (|| {
-        let mut command = std::process::Command::new(std::env::current_exe()?);
+        // A console has no shell to pass arguments, and may not report its executable's path.
+        let exe = std::env::current_exe().unwrap_or_else(|_| "horizon".into());
+        let mut command = std::process::Command::new(exe);
+        command.args(DEFAULT_ARGS.get().into_iter().flatten());
         command.args(std::env::args_os().skip(1));
         let launch = LaunchArguments::for_command(&command)?;
         let options = game::Options::validate(launch.clone())?;

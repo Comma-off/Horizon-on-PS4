@@ -320,10 +320,15 @@ impl super::Instance {
         extensions.push(khr::surface::NAME);
 
         // Platform-specific WSI extensions
+        if cfg!(target_vendor = "sony") {
+            // PS4 Orbis OS: Mesa RADV presents VK_EXT_headless_surface via SceVideoOut
+            extensions.push(ext::headless_surface::NAME);
+        }
         if cfg!(all(
             unix,
             not(target_os = "android"),
             not(target_os = "macos"),
+            not(target_vendor = "sony"),
             // NOTE: OpenHarmony (`target_env = "ohos"`) reports `target_os = "linux"` and is
             // unix, but has neither X11 nor Wayland.
             not(target_env = "ohos")
@@ -832,7 +837,19 @@ impl super::Instance {
             // a new release can happen.
             #[cfg(target_env = "ohos")]
             let loaded = ash::Entry::load_from("libvulkan.so");
-            #[cfg(not(target_env = "ohos"))]
+            #[cfg(target_vendor = "sony")]
+            let loaded = {
+                unsafe extern "system" {
+                    fn vkGetInstanceProcAddr(
+                        instance: vk::Instance,
+                        p_name: *const core::ffi::c_char,
+                    ) -> vk::PFN_vkVoidFunction;
+                }
+                Ok::<ash::Entry, ash::LoadingError>(ash::Entry::from_static_fn(ash::StaticFn {
+                    get_instance_proc_addr: vkGetInstanceProcAddr,
+                }))
+            };
+            #[cfg(all(not(target_env = "ohos"), not(target_vendor = "sony")))]
             let loaded = ash::Entry::load();
             loaded
         }
@@ -892,7 +909,13 @@ impl super::Instance {
 
         let instance_layers = {
             profiling::scope!("vkEnumerateInstanceLayerProperties");
-            unsafe { entry.enumerate_instance_layer_properties() }
+            if cfg!(target_vendor = "sony") {
+                // The PS4 has no Vulkan loader, and so no layers: the driver answers this itself,
+                // with ERROR_LAYER_NOT_PRESENT.
+                Ok(Vec::new())
+            } else {
+                unsafe { entry.enumerate_instance_layer_properties() }
+            }
         };
         let instance_layers = instance_layers.map_err(|e| {
             log::debug!("enumerate_instance_layer_properties: {e:?}");
@@ -1155,7 +1178,13 @@ impl crate::Instance for super::Instance {
     type A = super::Api;
 
     unsafe fn init(desc: &crate::InstanceDescriptor<'_>) -> Result<Self, crate::InstanceError> {
-        unsafe { Self::init_with_callback(desc, None) }
+        let instance = unsafe { Self::init_with_callback(desc, None) };
+        // wgpu-core reports this at debug level only, and the PS4 has no other backend to try.
+        #[cfg(target_vendor = "sony")]
+        if let Err(error) = &instance {
+            std::eprintln!("Vulkan did not start: {error:?}");
+        }
+        instance
     }
 
     unsafe fn create_surface(
@@ -1210,6 +1239,27 @@ impl crate::Instance for super::Instance {
                 let layer = unsafe { raw_window_metal::Layer::from_ui_view(handle.ui_view) };
                 self.create_surface_from_layer(layer)
             }
+            #[cfg(target_vendor = "sony")]
+            (_, _) => {
+                if !self.shared.extensions.contains(&ext::headless_surface::NAME) {
+                    return Err(crate::InstanceError::new(String::from(
+                        "PS4 Mesa RADV driver does not expose VK_EXT_headless_surface",
+                    )));
+                }
+                let loader =
+                    ext::headless_surface::Instance::new(&self.shared.entry, &self.shared.raw);
+                let info = vk::HeadlessSurfaceCreateInfoEXT::default();
+                let surface = unsafe { loader.create_headless_surface(&info, None) }.map_err(
+                    |err| {
+                        crate::InstanceError::with_source(
+                            String::from("PS4 HeadlessSurface (SceVideoOut) failed"),
+                            err,
+                        )
+                    },
+                )?;
+                Ok(self.create_surface_from_vk_surface_khr(surface, None))
+            }
+            #[cfg(not(target_vendor = "sony"))]
             (_, _) => Err(crate::InstanceError::new(format!(
                 "window handle {window_handle:?} is not a Vulkan-compatible handle"
             ))),

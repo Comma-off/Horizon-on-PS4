@@ -6,6 +6,11 @@ pub use constants::{GUEST_STACK_BYTES, HOST_HEADROOM};
 
 /// Spawn guarantees the reservation even on platforms without a stack-size query.
 pub fn builder() -> std::thread::Builder {
+    // A console commits its threads' stacks out of a small pool, so it runs no guests
+    // (`inspect_current` refuses them) and its threads get only the host's part.
+    #[cfg(target_vendor = "sony")]
+    return std::thread::Builder::new().stack_size(HOST_HEADROOM);
+    #[cfg(not(target_vendor = "sony"))]
     std::thread::Builder::new().stack_size(GUEST_STACK_BYTES + HOST_HEADROOM)
 }
 
@@ -16,6 +21,7 @@ pub fn spawn<T: Send + 'static>(
     body: impl FnOnce() -> T + Send + 'static,
 ) -> std::io::Result<std::thread::JoinHandle<T>> {
     builder().name(name).spawn(move || {
+        #[cfg(not(target_vendor = "sony"))]
         debug_assert_eq!(
             check_current(),
             Ok(()),
@@ -62,8 +68,17 @@ pub fn run_main<R>(body: impl FnOnce() -> R) -> R {
             });
         }
     }
-    prepare_main();
-    body()
+    // A console gives the main thread 2 MiB.
+    #[cfg(target_vendor = "sony")]
+    return on_new_stack(2 * HOST_HEADROOM, |_| body()).unwrap_or_else(|error| {
+        eprintln!("cannot allocate the main thread's stack: {error}");
+        std::process::exit(1);
+    });
+    #[cfg(not(target_vendor = "sony"))]
+    {
+        prepare_main();
+        body()
+    }
 }
 
 thread_local! {
@@ -79,7 +94,11 @@ thread_local! {
 /// result here, or resumes its panic here. `body` gets the new stack's usable range.
 #[cfg(all(
     target_arch = "x86_64",
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(
+        target_vendor = "apple",
+        target_vendor = "sony",
+        all(test, target_os = "linux")
+    )
 ))]
 fn on_new_stack<R>(
     size: usize,
@@ -94,7 +113,11 @@ fn on_new_stack<R>(
 /// walk, not unmapped memory. Unmapped when dropped.
 #[cfg(all(
     target_arch = "x86_64",
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(
+        target_vendor = "apple",
+        target_vendor = "sony",
+        all(test, target_os = "linux")
+    )
 ))]
 struct MappedStack {
     base: *mut libc::c_void,
@@ -104,7 +127,11 @@ struct MappedStack {
 
 #[cfg(all(
     target_arch = "x86_64",
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(
+        target_vendor = "apple",
+        target_vendor = "sony",
+        all(test, target_os = "linux")
+    )
 ))]
 impl MappedStack {
     fn new(size: usize) -> std::io::Result<Self> {
@@ -140,7 +167,11 @@ impl MappedStack {
 
 #[cfg(all(
     target_arch = "x86_64",
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(
+        target_vendor = "apple",
+        target_vendor = "sony",
+        all(test, target_os = "linux")
+    )
 ))]
 impl Drop for MappedStack {
     fn drop(&mut self) {
@@ -154,7 +185,11 @@ impl Drop for MappedStack {
 /// to a mapping at the same address checks afresh too.
 #[cfg(all(
     target_arch = "x86_64",
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(
+        target_vendor = "apple",
+        target_vendor = "sony",
+        all(test, target_os = "linux")
+    )
 ))]
 fn on_stack<R>(mapped: &MappedStack, body: impl FnOnce(std::ops::Range<usize>) -> R) -> R {
     let stack = mapped.stack.clone();
@@ -189,7 +224,11 @@ fn on_stack<R>(mapped: &MappedStack, body: impl FnOnce(std::ops::Range<usize>) -
 /// must not unwind.
 #[cfg(all(
     target_arch = "x86_64",
-    any(target_vendor = "apple", all(test, target_os = "linux"))
+    any(
+        target_vendor = "apple",
+        target_vendor = "sony",
+        all(test, target_os = "linux")
+    )
 ))]
 unsafe fn call_on_stack(top: usize, run: &mut &mut dyn FnMut()) {
     extern "C" fn enter(run: *mut std::ffi::c_void) {
@@ -222,7 +261,12 @@ pub fn prepare_main() {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_vendor = "sony")]
+fn prepare() -> std::io::Result<()> {
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "sony")))]
 fn prepare() -> std::io::Result<()> {
     // Executable link settings reserve the same stack on Windows and macOS.
     inspect_current().map_err(std::io::Error::other)

@@ -650,7 +650,7 @@ impl World {
                     pass.set_bind_group(0, group, &[]);
                 }
             }
-            pass.draw_indexed(start * 6..end * 6, 0, 0..1);
+            pass.draw_indexed(0..(end - start) * 6, (start * 4) as i32, 0..1);
         }
     }
 }

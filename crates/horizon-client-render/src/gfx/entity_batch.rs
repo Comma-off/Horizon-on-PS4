@@ -976,8 +976,8 @@ impl<'a> AdditiveTargets<'a> {
                 });
             }
             pass.draw_indexed(
-                range.start * 6..range.end * 6,
-                (world_quads * 4) as i32,
+                0..(range.end - range.start) * 6,
+                ((world_quads + range.start) * 4) as i32,
                 0..1,
             );
         }

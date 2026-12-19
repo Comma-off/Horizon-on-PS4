@@ -9,6 +9,7 @@ pub(super) struct Celestial {
     /// `fs_sky_sun` (src + frame × alpha) and `fs_sky_sun_clip` (the min): only on the float
     /// frame, which writes light.
     sun: Option<[wgpu::RenderPipeline; 2]>,
+    probe: Option<super::gpu_probe::Probe>,
 }
 
 impl Celestial {
@@ -68,6 +69,10 @@ impl Celestial {
         let after_solid = depth_compare == wgpu::CompareFunction::Equal;
         // RenderPipelines.CELESTIAL: additive (src alpha, one), with the colour premultiplied
         // in fs_sky_celestial. The frame's alpha is left alone: nothing reads it here.
+        let additive = wgpu::BlendState {
+            color: component(F::One, F::One, Op::Add),
+            alpha: component(F::Zero, F::OneMinusSrcAlpha, Op::Add),
+        };
         let added = pipeline(
             if after_solid {
                 "Celestial bodies (after solid)"
@@ -75,10 +80,7 @@ impl Celestial {
                 "Celestial bodies"
             },
             "fs_sky_celestial",
-            wgpu::BlendState {
-                color: component(F::One, F::One, Op::Add),
-                alpha: component(F::Zero, F::OneMinusSrcAlpha, Op::Add),
-            },
+            additive,
             wgpu::ColorWrites::ALL,
         );
         // The float frame clamps neither the fragment's alpha nor the factor, so the sky's
@@ -115,7 +117,15 @@ impl Celestial {
                 ),
             ]
         });
-        Self { added, sun }
+        let probe = super::gpu_probe::Probe::new(
+            kept,
+            layout,
+            shader,
+            vertex,
+            (format, additive),
+            depth_compare,
+        );
+        Self { added, sun, probe }
     }
 
     /// The Overworld's sun and moon (`Game::celestial_geometry`: the sun's quad first, unless a
@@ -128,6 +138,12 @@ impl Celestial {
         lifted: bool,
         mut range: std::ops::Range<u32>,
     ) {
+        if super::asked("HORIZON_SKIP_SUN_MOON") {
+            return;
+        }
+        if let Some(probe) = &self.probe {
+            probe.draw(pass, range.clone(), &self.added);
+        }
         if let Some(sun) = self.sun.as_ref().filter(|_| lifted && range.start == 0) {
             for pipeline in sun {
                 pass.set_pipeline(pipeline);

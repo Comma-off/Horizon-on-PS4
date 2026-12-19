@@ -52,6 +52,14 @@ pub fn give_menu_look() {
 /// (`horizon_platform::hooks::register`) before calling it. The menus get the platform's look
 /// first ([`give_menu_look`]); the engine alone draws vanilla's neutral one.
 pub fn main() {
+    #[cfg(target_vendor = "sony")]
+    {
+        horizon_ps4::init();
+        match horizon_ps4::first_start() {
+            Some(args) => horizon_client::entry::set_default_args(args),
+            None => horizon_ps4::exit_cleanly(0),
+        }
+    }
     give_menu_look();
     #[cfg(feature = "controllers")]
     horizon_gamecontroller::register();
@@ -61,6 +69,9 @@ pub fn main() {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);
     horizon_mod_host::main_with(Vec::new(), &[], &[], startup);
+    // Returning from `main` counts as a crash on the console.
+    #[cfg(target_vendor = "sony")]
+    horizon_ps4::exit_cleanly(0);
 }
 
 /// A built-in mod compiled into the executable, registered before [`main`].

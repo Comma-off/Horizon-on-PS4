@@ -1116,7 +1116,8 @@ impl ModPipelines {
                     pass.set_bind_group(0, &self.core_group, &[]);
                 }
             }
-            pass.draw_indexed(run.quads.start * 6..run.quads.end * 6, 0, 0..1);
+            let quads = run.quads.end - run.quads.start;
+            pass.draw_indexed(0..quads * 6, (run.quads.start * 4) as i32, 0..1);
         }
     }
 }

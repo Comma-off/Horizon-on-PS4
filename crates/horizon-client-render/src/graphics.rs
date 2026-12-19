@@ -1468,7 +1468,11 @@ impl Graphics {
         let _ = self.try_save(dir);
     }
     pub fn try_save(&self, dir: &Path) -> std::io::Result<()> {
-        fs::write(dir.join(FILE), self.serialize())
+        let text = self.serialize();
+        // The console's log is all there is to tell which settings a frame was drawn with.
+        #[cfg(target_vendor = "sony")]
+        log::info!("Horizon graphics settings: {}", text.replace('\n', " "));
+        fs::write(dir.join(FILE), text)
     }
     /// Paper white, in nits: the player's, or on Auto the desktop's SDR white as the
     /// system `reported` it for the renderer's display, else 203 (BT.2408's reference white).

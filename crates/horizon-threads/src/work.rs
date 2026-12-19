@@ -39,7 +39,8 @@ pub enum Space {
 }
 
 const MAX_IDS: usize = 4096;
-const SLOTS: usize = 1024;
+// Every thread gets its own: 32 KiB, so nothing where it is never read.
+const SLOTS: usize = if ON { 1024 } else { 1 };
 
 struct Names {
     ptr: [AtomicPtr<u8>; MAX_IDS],

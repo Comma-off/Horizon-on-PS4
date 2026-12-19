@@ -1,105 +1,117 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/title-dark.png">
-    <img src="docs/media/readme/title-light.png" alt="Horizon" width="320">
+    <source media="(prefers-color-scheme: dark)" srcset="ps4/branding/wordmark-dark.svg">
+    <img src="ps4/branding/wordmark-light.svg" alt="Horizon on PS4" width="480">
   </picture>
 </p>
 
 <p align="center">
-  <b>Minecraft 26.3, rewritten from scratch in Rust.</b><br>
-  Play on existing worlds and servers.
+  <b>An unofficial port of <a href="https://github.com/horizon-rust/horizon">Horizon</a> to jailbroken PlayStation 4 consoles.</b><br>
+  Horizon is Minecraft: Java Edition 26.3 rewritten in Rust. This project makes it run natively on the PS4.
 </p>
 
-<p align="center">
-  <a href="https://playhorizon.dev/download"><img src="docs/media/readme/download-button.png" alt="Download the Horizon launcher for Windows, macOS and Linux" width="400"></a><br>
-  <sub>You need your own copy of Minecraft: Java Edition. Download Horizon only from playhorizon.dev or this repository's <a href="https://github.com/horizon-rust/horizon/releases">Releases</a>. Other sources are not Horizon. See <a href="docs/security.md#official-download-sources">official download sources</a>.</sub>
-</p>
+> [!WARNING]
+> **Early development.** It is playable on the one console it is tested on, a PS4 Pro. There is nothing to download yet.
 
-<p align="center">
-  <a href="https://playhorizon.dev/docs/install"><b>Install guide</b></a> ·
-  <a href="https://playhorizon.dev/docs/"><b>Docs</b></a> ·
-  <a href="https://playhorizon.dev/mods"><b>Mods</b></a> ·
-  <a href="#official-smp"><b>SMP</b></a> ·
-  <a href="https://discord.gg/playhorizon"><b>Discord</b></a>
-</p>
+## Status
 
-<p align="center">
-  <b>Official SMP:</b> <code>play.playhorizon.dev</code><br>
-  <sub>Running on Horizon's Rust server. Join with Horizon or any Minecraft: Java Edition 26.3 client.</sub>
-</p>
+Tested on a PS4 Pro with firmware 13.52 and GoldHEN. No other console or firmware has been tried.
 
-<p align="center">
-  <img src="docs/media/readme/hero-lookout.webp" alt="A player's view from a wooden lookout over a village: a friend in diamond armour sneaks at the edge while a creeper flashes white behind her, another friend rides a horse between the houses below, and forest, snowy peaks and the sea run to the horizon" width="100%">
-</p>
+| Part | State |
+|---|---|
+| Menus, worlds, walking, breaking blocks, inventory | Works |
+| Graphics (Vulkan, through Mesa RADV) | Works, with a workaround for a graphics chip hang |
+| Speed | 60 pictures a second on the Balanced preset in the worlds tried so far. Ultra lags |
+| DualShock 4 | Works |
+| Sound | Works |
+| Getting the game files on the console | Works in a test |
+| Microsoft account sign-in on the console | Written, needs Mojang's approval of the app |
+| Quick loading after the first start | Has a known problem with newly downloaded files |
+| On-screen keyboard | Partly written |
+| Launcher and mod browser | Planned |
+| Content from Fabric mods | Planned, see [Mods](#mods) |
 
-<p align="center">
-  <img src="docs/media/readme/signs.webp" alt="Three wooden signs: 3.5x faster start than modded Java, 38 percent more FPS than Java with Sodium, and a mod API to port your mods to Rust" width="100%">
-</p>
+## What you will need
 
-<p align="center">
-  <sub>*Against Java Edition with Sodium, Lithium, FerriteCore and ImmediatelyFast on a Ryzen 7 9800X3D with an RTX 5080. More computers on the <a href="https://playhorizon.dev/benchmarks">benchmarks page</a>.</sub>
-</p>
+- A **jailbroken PS4** that can run homebrew. This project doesn't jailbreak consoles and doesn't help with it.
+- **Your own copy of Minecraft: Java Edition.** This project contains no Minecraft files, and never will.
 
-<h2 align="center">Official SMP</h2>
+## Your account and the game files
 
-<p align="center">
-  Our community survival server at <code>play.playhorizon.dev</code> runs on Horizon's own Rust server.<br>
-  Everyone is welcome with Horizon or any Minecraft: Java Edition 26.3 client, no mods required. Say hi on <a href="https://discord.gg/playhorizon">Discord</a>.
-</p>
+On the first start, the console shows a short code to type on a phone or a PC, on Microsoft's own page. The app never
+sees your password. It then checks that the account owns Minecraft: Java Edition, and only then downloads the game's
+files from Mojang's servers to your console. Your sign-in is kept on the console, in `/data/horizon`, where other
+homebrew and anyone with access to its files could read it. It is sent only to Microsoft, Xbox Live and Minecraft's own
+services. Servers you join see your player name and ID, not your sign-in. This project has no server of its own, but
+Horizon's extras, such as [cosmetics](docs/cosmetics.md), can send player IDs to Horizon's service.
 
-<h2 align="center">What you get</h2>
+## Mods
 
-- **Vanilla Minecraft:** survival, creative and hardcore in every dimension, with the same terrain, mobs, villagers and redstone. Your saves open as they are.
-- **Multiplayer:** play on vanilla and Horizon servers or over LAN, or share your world with friends by invite code. You can [host a server](https://playhorizon.dev/docs/hosting) too.
-- **Mods:** Horizon's own mod system, with mods like zoom and a minimap, and shader packs. Browse the [catalogue](https://playhorizon.dev/mods) or [make a mod](https://playhorizon.dev/docs/make-a-mod).
-- **Beyond vanilla:** terrain up to 1,024 chunks away, HDR, controller support, graphics presets and dynamic lights.
-- **Dedicated server:** Server software for high performance, low memory usage, and near instant startup. See [the server benchmark](docs/performance/server-benchmarks.md).
+Horizon does not run Java, so Fabric mods will not run as they are. Horizon can convert what a mod carries as
+data, such as blocks, items, recipes and textures. The plan is to bring that to the console: mods that mostly add
+content can work fully or partly, while performance mods, libraries and mods made mostly of code will not.
 
-<h2 align="center">What you need</h2>
+## Building
 
-- **Your own copy of Minecraft: Java Edition.** Horizon ships no Minecraft files. It builds them from the game you bought, so install version 26.3 and start it once.
-- **Windows, macOS or Linux:** Windows on x64 or ARM64, macOS 12 or later, Linux on x86-64.
+You need Linux on x86-64 with `clang`, `lld` and `ar`. The build expects these in `.ps4-sdk/`, which git ignores:
 
-<h2 align="center">Made by the Horizon Team</h2>
+| Folder | Contents |
+|---|---|
+| `.ps4-sdk/orbis-sdk-v1/` | The `orbis-sdk-v1` bundle from [orbis-ports](https://github.com/orbis-ports): the OpenOrbis toolchain, orbis-compat and Mesa |
+| `.ps4-sdk/rustup/`, `.ps4-sdk/cargo/` | A nightly Rust toolchain with the `rust-src` component |
+| `.ps4-sdk/lib/libps4-vkloader.a` | The Vulkan loader library |
+| `.ps4-sdk/openssl11/lib/` | `libssl.so.1.1` and `libcrypto.so.1.1`, for packaging only |
+| `.ps4-sdk/modules/` | OpenOrbis v0.5.4's stub modules from its `samples/piglet`: `sce_module/libc.prx`, `sce_module/libSceFios2.prx` and `sce_sys/about/right.sprx`. The SDK says packages need them |
 
-<table align="center">
-  <tr>
-    <td align="center" width="140"><a href="https://github.com/kacpherek"><img src="https://github.com/kacpherek.png?size=160" width="80" alt="Kacper"><br><b>Kacper</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/Online5277"><img src="https://github.com/Online5277.png?size=160" width="80" alt="Cosmic"><br><b>Cosmic</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/levzzz5154"><img src="https://github.com/levzzz5154.png?size=160" width="80" alt="levzzz"><br><b>levzzz</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/rdbtCVS"><img src="https://github.com/rdbtCVS.png?size=160" width="80" alt="rdbt"><br><b>rdbt</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/dezer-x"><img src="https://github.com/dezer-x.png?size=160" width="80" alt="Anthony S"><br><b>Anthony S</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/NikitaMGrimm"><img src="https://github.com/NikitaMGrimm.png?size=160" width="80" alt="Nikita"><br><b>Nikita</b></a></td>
-    <td align="center" width="140"><a href="https://github.com/ludovic111"><img src="https://github.com/ludovic111.png?size=160" width="80" alt="Ludovic Marie"><br><b>Ludovic Marie</b></a><br><sub>Founder</sub></td>
-  </tr>
-</table>
+There is no setup script for this folder yet. With it in place:
 
-<p align="center">
-  <sub>and everyone who has contributed</sub><br><br>
-  <a href="https://github.com/horizon-rust/horizon/graphs/contributors">Everyone who has contributed to Horizon</a>
-</p>
+```sh
+ps4/build.sh --hello   # a notification and nothing else, to test packaging
+ps4/build.sh --smoke   # the small toolchain test
+ps4/build.sh           # the game
+JOBS=2 ps4/build.sh    # fewer compilers at once, for a PC that lags or runs out of memory
+```
 
-<p align="center">
-  <sub>Sponsored by</sub><br><br>
-  <a href="https://blacksmith.sh"><img src="docs/media/readme/blacksmith.png" alt="CI powered by Blacksmith" width="280" align="middle"></a>
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://coderabbit.link/horizon">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/coderabbit-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="docs/media/readme/coderabbit-light.png">
-      <img src="docs/media/readme/coderabbit-light.png" alt="Code reviews by CodeRabbit" width="260" align="middle">
-    </picture>
-  </a>
-</p>
+Add `--pkg` to make an installable package as well. The results go to `.local/ps4-out/`.
 
-<p align="center">
-  <a href="docs/native-client.md#run-from-a-checkout"><b>Build guide</b></a> ·
-  <a href="docs/README.md"><b>Developer docs</b></a> ·
-  <a href="CONTRIBUTING.md"><b>Contributing</b></a> ·
-  <a href="GOVERNANCE.md"><b>Governance</b></a> ·
-  <a href="https://opencollective.com/horizonrust"><b>Sponsor</b></a>
-</p>
+For a package that can download the game files, put the facts archive (see
+[preparing without Java](docs/prepare-without-java.md)) at `.local/horizon-facts-26.3.zip`, and set
+`HORIZON_PS4_MSA_CLIENT_ID` to your own Azure app's ID. Horizon's ID is [not for ports](docs/forking.md).
 
-<sub>Horizon is released under the [GNU LGPL, version 3 or later](LICENSE), for the project's original work. Code merged before the move from MIT stays available under the [MIT licence](LICENSES/MIT.txt). Dependencies keep their own licences, see the [notices](THIRD_PARTY_NOTICES.md). Founded by [Ludovic Marie](https://lu4ovic.com) and built by the Horizon Team and [its contributors](https://github.com/horizon-rust/horizon/graphs/contributors) (GitLab period: [credits](docs/gitlab-period-credits.md)). You can support it on [Open Collective](https://opencollective.com/horizonrust) (fiscally hosted by [Open Source Collective](https://opencollective.com/opensource)), where every income and expense is public.</sub>
+Try the hello app and then the smoke test on a console first. The smoke test checks files, threads, memory and
+graphics one by one, shows each step on the screen, and writes it to `/data/horizon/logs/smoke.txt`.
 
-<sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. Minecraft is a trademark of Mojang Synergies AB; its code and assets belong to Mojang and Microsoft under the [Minecraft EULA](https://www.minecraft.net/en-us/eula).</sub>
+On the console, the game keeps its worlds, settings and resources in `/data/horizon`.
+
+## Where things are
+
+| Path | What it is |
+|---|---|
+| [`crates/horizon-ps4`](crates/horizon-ps4) | Controller, sound, sign-in, downloads and start-up settings for the PS4 |
+| [`ps4/shim`](ps4/shim) | The C layer between Rust and the console's system libraries |
+| [`ps4/build.sh`](ps4/build.sh), [`ps4/orbis-cc.sh`](ps4/orbis-cc.sh), [`ps4/orbis-ld.sh`](ps4/orbis-ld.sh) | Build, C compiler and link scripts |
+| [`ps4/smoke`](ps4/smoke) | The toolchain test |
+| [`ps4/branding`](ps4/branding) | The logo and the script that draws it |
+| [`third_party/winit`](third_party/winit) | The windowing library, with a PS4 backend |
+
+The rest is Horizon itself. See its [architecture notes](docs/architecture.md) and [developer docs](docs/README.md).
+
+## Credits
+
+- [Horizon](https://github.com/horizon-rust/horizon), founded by Ludovic Marie and built by the Horizon Team and
+  [its contributors](https://github.com/horizon-rust/horizon/graphs/contributors). Please don't report problems
+  with this port to them.
+- [OpenOrbis](https://github.com/OpenOrbis), [orbis-ports](https://github.com/orbis-ports) and
+  [Mesa](https://www.mesa3d.org), whose work makes native PS4 homebrew like this possible.
+
+## Licence
+
+Horizon is released under the [GNU LGPL, version 3 or later](LICENSE), with earlier code also available under the
+[MIT licence](LICENSES/MIT.txt). Dependencies keep their own licences: see the [notices](THIRD_PARTY_NOTICES.md).
+The PS4 SDK is not part of this repository and has its own terms, including GPL-3.0 parts that are used when linking.
+
+<sub><b>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</b>
+This is an unofficial project, not made or endorsed by the Horizon Team, and not affiliated with or approved by
+Sony Interactive Entertainment, Mojang or Microsoft. "PS4" and "PlayStation" are trademarks of Sony Interactive
+Entertainment. Minecraft is a trademark of Mojang Synergies AB; its code and assets belong to Mojang and
+Microsoft.</sub>
