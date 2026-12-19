@@ -444,10 +444,36 @@ fn note(line: &str) {
     }
 }
 
+/// Runs `work` while a page titled `title` shows what it is doing. Circle stops it.
+#[cfg(target_vendor = "sony")]
+fn with_progress<T: Send>(
+    screen: &StartScreen,
+    title: &str,
+    work: &(
+         dyn Fn(&std::sync::atomic::AtomicBool, &(dyn Fn(String) + Sync)) -> Result<T, String> + Sync
+     ),
+) -> Result<T, String> {
+    use setup::first_start::{Ui, in_background};
+    let now = std::sync::Mutex::new(String::from("Connecting"));
+    let shown = std::cell::RefCell::new(String::new());
+    let (result, cancelled) = in_background(
+        screen,
+        &|cancel| work(cancel, &|step| *now.lock().unwrap_or_else(|e| e.into_inner()) = step),
+        &|| {
+            let now = now.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if *shown.borrow() != now {
+                screen.page(title, &[&now, "", "Circle: stop"]);
+                *shown.borrow_mut() = now;
+            }
+        },
+    );
+    result.map_err(|e| if cancelled { "Stopped.".into() } else { e })
+}
+
 /// Gets the game files if they are missing, shows the home screen, and gives the arguments the
 /// game starts with on Play. `None`: the player closed it.
 #[cfg(target_vendor = "sony")]
-pub fn first_start() -> Option<Vec<std::ffi::OsString>> {
+pub fn first_start(store: &(dyn home::store::Store + Sync)) -> Option<Vec<std::ffi::OsString>> {
     use setup::first_start::{Outcome, Setup, Ui};
     let base = data_dir();
     let marked = |dir: &Path| dir.join("horizon-resources.json").is_file();
@@ -487,6 +513,30 @@ pub fn first_start() -> Option<Vec<std::ffi::OsString>> {
             home::Event::Play => {
                 if let Outcome::Play { session } = setup.play(&screen) {
                     return Some(launch_args(base.clone(), resources(), session));
+                }
+            }
+            home::Event::Browse => home.offered(with_progress(
+                &screen,
+                "Get more mods",
+                &|cancel, progress| store.list(cancel, progress),
+            )),
+            home::Event::Install => {
+                let Some((id, name)) = home.chosen().map(|o| (o.id.clone(), o.name.clone())) else {
+                    continue;
+                };
+                note(&format!("Mods: installing {id}"));
+                let done = with_progress(&screen, &name, &|cancel, progress| {
+                    store.install(&id, cancel, progress)
+                });
+                if let Err(e) = &done {
+                    note(&format!("Mods: {id} not installed: {e}"));
+                }
+                home.was_installed(done);
+            }
+            home::Event::Remove => {
+                if let Some(id) = home.chosen().map(|o| o.id.clone()) {
+                    note(&format!("Mods: removing {id}"));
+                    home.was_removed(store.remove(&id));
                 }
             }
             home::Event::SignIn => setup.sign_in_now(&screen),

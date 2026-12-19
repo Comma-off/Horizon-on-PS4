@@ -307,7 +307,7 @@ fn ask(ui: &dyn Ui) -> Key {
 
 /// Runs `work` while `show` keeps the screen up to date and Circle cancels. Also whether it was
 /// cancelled.
-fn in_background<T: Send>(
+pub(crate) fn in_background<T: Send>(
     ui: &dyn Ui,
     work: &(dyn Fn(&AtomicBool) -> Result<T, String> + Sync),
     show: &dyn Fn(),

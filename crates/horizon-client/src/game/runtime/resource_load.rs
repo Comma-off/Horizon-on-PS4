@@ -907,6 +907,12 @@ pub(super) fn load_resources_with_source(
                     "Horizon: rest-ready after {} ms",
                     started.elapsed().as_millis()
                 );
+                // A mod's view of the prepared folder is links to 28,000 files: too slow to open
+                // one by one from a console's hard disk at each start.
+                #[cfg(target_vendor = "sony")]
+                if resource_root.prepared() != vanilla_root {
+                    write_prepared_files(resource_root.prepared().to_owned());
+                }
                 write_prepared_files(vanilla_root);
                 Ok(())
             })?;

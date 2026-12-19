@@ -8,6 +8,7 @@ faccessat horizon_rs_faccessat
 fchdir horizon_rs_fchdir
 fchmodat horizon_rs_fchmodat
 fcntl horizon_rs_fcntl
+flock horizon_rs_flock
 freeaddrinfo horizon_rs_freeaddrinfo
 fstat horizon_rs_fstat
 fstatat horizon_rs_fstatat

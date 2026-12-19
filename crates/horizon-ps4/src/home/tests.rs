@@ -34,7 +34,7 @@ capabilities = ["registries"]
 
     let mut home = Home::new(&dir, None, false);
     // The damaged one is first, and can't be turned on.
-    assert_eq!(press(&mut home, &[Down, Confirm, Confirm, Down, Confirm]), Event::Stay);
+    assert_eq!(press(&mut home, &[Down, Confirm, Down, Confirm, Down, Confirm]), Event::Stay);
     let list = lines(&dir.join("horizon-mods.txt"));
     assert_eq!(list, ["mod.other:true", "mod.ruby:true", "key.other.go:key.keyboard.g"]);
     assert!(Home::new(&dir, None, false).mods[1].on);
@@ -58,9 +58,56 @@ fn the_menu_leads_everywhere_and_back() {
     assert_eq!(press(&mut home, &[Back, Down, Down, Confirm]), Event::Quit);
     // Every page draws, with nothing in it too.
     let mut canvas = Canvas::default();
-    for page in [Page::Home, Page::Mods, Page::Account] {
+    for page in [Page::Home, Page::Mods, Page::Browse, Page::Offer, Page::Account] {
         (home.page, home.row) = (page, 0);
         home.draw(&mut canvas);
     }
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_mod_is_installed_updated_and_removed_from_its_page() {
+    use Key::*;
+    let dir = folder("offers");
+    let offer = |id: &str, installed: Option<&str>| Offer {
+        id: id.into(),
+        version: "1.1".into(),
+        installed: installed.map(Into::into),
+        ..Offer::default()
+    };
+    let mut home = Home::new(&dir, None, false);
+    assert_eq!(press(&mut home, &[Down, Confirm, Confirm]), Event::Browse);
+    home.offered(Err("No connection".into()));
+    assert_eq!(home.page, Page::Mods, "nothing to show");
+    home.offered(Ok(vec![offer("ores", None), offer("star", None), offer("old", Some("1.0"))]));
+
+    // The second one, which brings the first along.
+    assert_eq!(press(&mut home, &[Down, Confirm]), Event::Stay);
+    assert_eq!(home.chosen().unwrap().id, "star");
+    assert_eq!(home.press(Confirm), Event::Install);
+    home.was_installed(Ok(vec!["ores".into(), "star".into()]));
+    let list = fs::read_to_string(dir.join("horizon-mods.txt")).unwrap();
+    assert!(list.contains("mod.ores:true") && list.contains("mod.star:true"), "{list}");
+    assert_eq!(home.press(Confirm), Event::Remove);
+    home.was_removed(Ok(()));
+    assert!(!fs::read_to_string(dir.join("horizon-mods.txt")).unwrap().contains("mod.star:true"));
+    assert_eq!(home.press(Confirm), Event::Install, "it can be had again");
+
+    // Back keeps the place in the list.
+    assert_eq!(press(&mut home, &[Back, Down, Confirm, Confirm]), Event::Install, "an update");
+    assert_eq!(press(&mut home, &[Down, Confirm]), Event::Remove);
+    home.was_installed(Err("The connection was lost.".into()));
+    assert!(home.chosen().unwrap().has_update());
+    press(&mut home, &[Back, Back, Back]);
+    assert_eq!(home.page, Page::Home);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_description_reads_as_plain_text() {
+    let text = "# Ores\n**Ten** metals, see [the page](https://a.b/c).\nAnd more.\n\n\
+                ![shot](https://a.b/d.png)\n- `tin`\n- lead\n| a | b |\n[open";
+    let want = ["Ores", "Ten metals, see the page. And more.", "• tin", "• lead", "[open"];
+    assert_eq!(store::plain(text), want);
+    assert_eq!([store::size(1), store::size(84_200), store::size(4_580_000)], ["1 KB", "85 KB", "4.6 MB"]);
 }

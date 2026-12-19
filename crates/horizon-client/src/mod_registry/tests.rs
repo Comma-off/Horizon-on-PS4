@@ -422,3 +422,24 @@ fn an_install_goes_by_the_record_as_it_is_now() {
     assert!(now.is_none());
     fs::remove_dir_all(&home).unwrap();
 }
+
+#[test]
+fn a_removed_mod_takes_its_file_and_only_its_entry() {
+    let bytes = ruby("1.0");
+    let index = registry("1.0", &bytes, "file:///ruby.hmod");
+    let home = scratch("remove");
+    let entry = |id: &str, file: &str| serde_json::json!({ "source": "horizon", "project": id, "file": file });
+    let theirs = serde_json::json!({ "entries": [entry("zoom", "horizon-native/zoom.hmod")] });
+    fs::write(home.join(MANIFEST), theirs.to_string()).unwrap();
+    install(&index, &home, "ruby", &serve(bytes)).unwrap();
+
+    remove(&home, "ruby").unwrap();
+    assert!(!home.join("horizon-mods/ruby.hmod").exists());
+    assert_eq!(listings(&index, &home)[0].installed, None);
+    assert!(remove(&home, "ruby").is_err(), "already gone");
+    assert!(remove(&home, "zoom").is_err(), "a code mod");
+    let left: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(home.join(MANIFEST)).unwrap()).unwrap();
+    assert_eq!(left, theirs);
+    fs::remove_dir_all(&home).unwrap();
+}

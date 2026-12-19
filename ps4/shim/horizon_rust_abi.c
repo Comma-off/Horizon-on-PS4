@@ -11,6 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "horizon_links.h"
+
 #ifdef HORIZON_ABI_HOST_TEST
 #include "abi_host.h"
 #else
@@ -21,6 +23,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -35,10 +38,11 @@
 #define HOME "/data/horizon"
 #endif
 
-#define PATH_SIZE 1024
 // FreeBSD's numbers, as Rust passes them.
 #define RS_AT_FDCWD (-100)
+#define RS_AT_SYMLINK_NOFOLLOW 0x200
 #define RS_AT_REMOVEDIR 0x800
+#define RS_O_NOFOLLOW 0x100
 #define RS_O_DIRECTORY 0x20000
 #define RS_F_DUPFD_CLOEXEC 17
 #define RS_SOCK_CLOEXEC 0x10000000
@@ -92,9 +96,31 @@ static int absolute(int dirfd, const char *path, char out[PATH_SIZE]) {
     return length < PATH_SIZE ? 0 : fail(ENAMETOOLONG);
 }
 
+// The path to read: past every link.
+static int to_read(int dirfd, const char *path, char out[PATH_SIZE]) {
+    return absolute(dirfd, path, out) || horizon_links_follow(out, 1) < 0 ? -1 : 0;
+}
+
+// The path to change. What a link leads to is Minecraft's own file, which the game only reads: a
+// change through one is refused, rather than trusted not to happen.
+static int to_change(int dirfd, const char *path, char out[PATH_SIZE], int last) {
+    if (absolute(dirfd, path, out)) return -1;
+    int followed = horizon_links_follow(out, last);
+    return followed > 0 ? fail(EACCES) : followed;
+}
+
 static int open_path(int dirfd, const char *path, int flags, int mode) {
-    char full[PATH_SIZE];
-    if (absolute(dirfd, path, full)) return -1;
+    char full[PATH_SIZE], target[PATH_SIZE];
+    int change = (flags & O_ACCMODE) != O_RDONLY || (flags & (O_CREAT | O_TRUNC));
+    if (change) {
+        if (to_change(dirfd, path, full, 1)) return -1;
+    } else if (flags & RS_O_NOFOLLOW) {
+        // How Rust removes a folder without entering what its links lead to.
+        if (absolute(dirfd, path, full) || horizon_links_follow(full, 0) < 0) return -1;
+        if (horizon_link_read(full, target)) return fail(ELOOP);
+    } else if (to_read(dirfd, path, full)) {
+        return -1;
+    }
     // Later FreeBSDs' O_PATH and O_RESOLVE_BENEATH. Without the first it is an ordinary open.
     int fd = open(full, flags & ~0xc00000, mode);
     struct stat found;
@@ -128,7 +154,7 @@ int horizon_rs_openat(int dirfd, const char *path, int flags, ...) {
 
 int horizon_rs_mkdirat(int dirfd, const char *path, mode_t mode) {
     char full[PATH_SIZE];
-    return absolute(dirfd, path, full) ? -1 : mkdir(full, mode);
+    return to_change(dirfd, path, full, 0) ? -1 : mkdir(full, mode);
 }
 
 int horizon_rs_mkdir(const char *path, mode_t mode) {
@@ -137,7 +163,7 @@ int horizon_rs_mkdir(const char *path, mode_t mode) {
 
 int horizon_rs_unlinkat(int dirfd, const char *path, int flags) {
     char full[PATH_SIZE];
-    if (absolute(dirfd, path, full)) return -1;
+    if (to_change(dirfd, path, full, 0)) return -1;
     return flags & RS_AT_REMOVEDIR ? rmdir(full) : unlink(full);
 }
 
@@ -151,7 +177,7 @@ int horizon_rs_rmdir(const char *path) {
 
 int horizon_rs_renameat(int from_dir, const char *from, int to_dir, const char *to) {
     char full_from[PATH_SIZE], full_to[PATH_SIZE];
-    if (absolute(from_dir, from, full_from) || absolute(to_dir, to, full_to)) return -1;
+    if (to_change(from_dir, from, full_from, 0) || to_change(to_dir, to, full_to, 0)) return -1;
     return rename(full_from, full_to);
 }
 
@@ -162,7 +188,7 @@ int horizon_rs_rename(const char *from, const char *to) {
 int horizon_rs_faccessat(int dirfd, const char *path, int mode, int flags) {
     char full[PATH_SIZE];
     (void)flags;
-    return absolute(dirfd, path, full) ? -1 : access(full, mode);
+    return to_read(dirfd, path, full) ? -1 : access(full, mode);
 }
 
 int horizon_rs_access(const char *path, int mode) {
@@ -172,7 +198,7 @@ int horizon_rs_access(const char *path, int mode) {
 int horizon_rs_fchmodat(int dirfd, const char *path, mode_t mode, int flags) {
     char full[PATH_SIZE];
     (void)flags;
-    return absolute(dirfd, path, full) ? -1 : chmod(full, mode);
+    return to_change(dirfd, path, full, 1) ? -1 : chmod(full, mode);
 }
 
 int horizon_rs_chmod(const char *path, mode_t mode) {
@@ -192,7 +218,7 @@ char *horizon_rs_getcwd(char *out, size_t size) {
     return strcpy(out, cwd);
 }
 
-// There are no symbolic links to follow: only `.`, `..` and repeated slashes to take out.
+// Without links outside the cache folder: `.`, `..` and repeated slashes to take out first.
 char *horizon_rs_realpath(const char *path, char *out) {
     char full[PATH_SIZE], clean[PATH_SIZE];
     if (absolute(RS_AT_FDCWD, path, full)) return NULL;
@@ -212,7 +238,8 @@ char *horizon_rs_realpath(const char *path, char *out) {
     if (!length) clean[length++] = '/';
     clean[length] = 0;
     struct stat found;
-    if (stat(clean, &found)) return NULL;
+    if (horizon_links_follow(clean, 1) < 0 || stat(clean, &found)) return NULL;
+    length = strlen(clean);
     if (!out) return strdup(clean);
     return memcpy(out, clean, length + 1);
 }
@@ -234,8 +261,8 @@ int horizon_rs_fchdir(int fd) {
 }
 
 // ---------------------------------------------------------------------------
-// Links. The console has none, so a new one is a copy. The game links what it then only reads:
-// finished logs, and the prepared files under a resource pack.
+// Links. The console has none. In the game's cache folder horizon_links.c stands in for them;
+// elsewhere a new one is a copy, as a hard link always is. The game links what it then only reads.
 // ---------------------------------------------------------------------------
 static int copy_file(const char *from, const char *to) {
     int in = open(from, O_RDONLY);
@@ -304,7 +331,7 @@ int horizon_rs_linkat(int from_dir, const char *from, int to_dir, const char *to
     char full_from[PATH_SIZE], full_to[PATH_SIZE];
     struct stat found;
     (void)flags;
-    if (absolute(from_dir, from, full_from) || absolute(to_dir, to, full_to)) return -1;
+    if (to_read(from_dir, from, full_from) || to_change(to_dir, to, full_to, 0)) return -1;
     if (stat(full_from, &found)) return -1;
     return S_ISDIR(found.st_mode) ? fail(EPERM) : copy_file(full_from, full_to);
 }
@@ -315,14 +342,15 @@ int horizon_rs_link(const char *from, const char *to) {
 
 int horizon_rs_symlinkat(const char *target, int dirfd, const char *at) {
     char from[PATH_SIZE], to[PATH_SIZE], clean[PATH_SIZE];
-    if (absolute(dirfd, at, to)) return -1;
+    if (to_change(dirfd, at, to, 0)) return -1;
     if (!target || !*target) return fail(ENOENT);
     // A relative target starts in the link's own folder.
     int length = (int)(strrchr(to, '/') - to);
     length = *target == '/' ? snprintf(from, PATH_SIZE, "%s", target)
                             : snprintf(from, PATH_SIZE, "%.*s/%s", length, to, target);
     if (length >= PATH_SIZE) return fail(ENAMETOOLONG);
-    return horizon_rs_realpath(from, clean) ? copy_tree(clean, to) : -1;
+    if (!horizon_rs_realpath(from, clean)) return -1;
+    return horizon_links_here(to) ? horizon_link_make(clean, to) : copy_tree(clean, to);
 }
 
 int horizon_rs_symlink(const char *target, const char *at) {
@@ -330,12 +358,16 @@ int horizon_rs_symlink(const char *target, const char *at) {
 }
 
 ssize_t horizon_rs_readlinkat(int dirfd, const char *path, char *out, size_t size) {
-    char full[PATH_SIZE];
+    char full[PATH_SIZE], target[PATH_SIZE];
     struct stat found;
-    (void)out;
-    (void)size;
-    if (absolute(dirfd, path, full) || stat(full, &found)) return -1;
-    return fail(EINVAL); // there, but not a link
+    if (absolute(dirfd, path, full) || horizon_links_follow(full, 0) < 0 || stat(full, &found)) {
+        return -1;
+    }
+    if (!horizon_link_read(full, target)) return fail(EINVAL); // there, but not a link
+    size_t length = strlen(target);
+    if (length > size) length = size;
+    memcpy(out, target, length);
+    return (ssize_t)length;
 }
 
 ssize_t horizon_rs_readlink(const char *path, char *out, size_t size) {
@@ -409,11 +441,18 @@ static void translate_stat_to_fbsd12(const struct stat *src, struct fbsd12_stat 
 }
 
 int horizon_rs_fstatat(int dirfd, const char *path, struct fbsd12_stat *out, int flags) {
-    char full[PATH_SIZE];
+    char full[PATH_SIZE], target[PATH_SIZE];
     struct stat found;
-    (void)flags;
-    if (absolute(dirfd, path, full) || stat(full, &found)) return -1;
+    int follow = !(flags & RS_AT_SYMLINK_NOFOLLOW);
+    if (absolute(dirfd, path, full) || horizon_links_follow(full, follow) < 0 ||
+        stat(full, &found)) {
+        return -1;
+    }
     translate_stat_to_fbsd12(&found, out);
+    if (!follow && horizon_link_read(full, target)) {
+        out->st_mode = (uint16_t)((out->st_mode & ~S_IFMT) | S_IFLNK);
+        out->st_size = (int64_t)strlen(target);
+    }
     return 0;
 }
 
@@ -422,7 +461,7 @@ int horizon_rs_stat(const char *path, struct fbsd12_stat *out) {
 }
 
 int horizon_rs_lstat(const char *path, struct fbsd12_stat *out) {
-    return horizon_rs_fstatat(RS_AT_FDCWD, path, out, 0);
+    return horizon_rs_fstatat(RS_AT_FDCWD, path, out, RS_AT_SYMLINK_NOFOLLOW);
 }
 
 // Rust's times (UTIME_NOW is -1 and UTIME_OMIT -2 here) as the ones the console can set.
@@ -449,7 +488,7 @@ int horizon_rs_utimensat(int dirfd, const char *path, const struct fbsd12_timesp
     struct stat found;
     struct timeval set[2];
     (void)flags;
-    if (absolute(dirfd, path, full) || stat(full, &found)) return -1;
+    if (to_change(dirfd, path, full, 1) || stat(full, &found)) return -1;
     console_times(times, &found, set);
     return utimes(full, set);
 }
@@ -505,7 +544,7 @@ _Static_assert(offsetof(struct fbsd12_dirent, d_name) == 24, "place of FreeBSD 1
 
 DIR *horizon_rs_opendir(const char *path) {
     char full[PATH_SIZE];
-    if (absolute(RS_AT_FDCWD, path, full)) return NULL;
+    if (to_read(RS_AT_FDCWD, path, full)) return NULL;
     DIR *directory = opendir(full);
     if (directory) remember_directory(dirfd(directory), full);
     return directory;
@@ -523,6 +562,11 @@ struct fbsd12_dirent *horizon_rs_readdir(DIR *directory) {
     entry.d_type = found->d_type;
     entry.d_namlen = (uint16_t)length;
     memcpy(entry.d_name, found->d_name, length);
+    char full[PATH_SIZE], target[PATH_SIZE];
+    if (found->d_type == DT_REG && !absolute(dirfd(directory), entry.d_name, full) &&
+        horizon_link_read(full, target)) {
+        entry.d_type = DT_LNK;
+    }
     return &entry;
 }
 
@@ -746,6 +790,12 @@ int horizon_rs_kevent(int kq, const struct fbsd12_kevent *changelist, int nchang
     if (chg && chg != stack_chg) free(chg);
     if (ev  && ev  != stack_ev)  free(ev);
     return rc;
+}
+
+// A console runs one Horizon, so where its file system has no locks nothing else can hold one.
+int horizon_rs_flock(int fd, int operation) {
+    if (flock(fd, operation) == 0) return 0;
+    return errno == EWOULDBLOCK || errno == EINTR || errno == EBADF ? -1 : 0;
 }
 
 // ---------------------------------------------------------------------------

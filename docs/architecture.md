@@ -160,6 +160,7 @@ Game workspace (root `Cargo.toml`); `launcher/` and `crates/horizon-telemetry-se
 | `horizon-telemetry`, `horizon-telemetry-server`, `horizon-bench` | Opt-in data collection, its ingest server, the benchmark report format |
 | `horizon-system` | The machine the game runs on (OS, CPU, memory, drive, power, GPU maker and memory), for the crash report, the renderer's GPU info and telemetry |
 | `horizon-platform` | The platform's public API: what the Horizon layer may use of the engine ([layers.md](layers.md)); re-exports `horizon-system` today |
+| `horizon-ps4`, `horizon-ps4-app` | The PlayStation 4 port: its platform runtime and home screen, and the executable that adds the signed list of mods ([README](../README.md)) |
 | `horizon-hooks`, `horizon-game`, `horizon-official`, `horizon-heartbeat` | The layer seam: the engine's hooks for crates above it, the game an executable starts, the official executable (shipped as `horizon-client`) that registers Horizon's in-game parts, the first of them ([layers.md](layers.md#how-a-horizon-crate-plugs-in)) |
 | `horizon-engine-slots` | Engine-owned registration sockets: sealing load-time registration and the platform's services |
 | `horizon-hdr` | HDR swapchain metadata: the unsafe Vulkan calls (`VK_EXT_hdr_metadata`, Wayland) the `forbid(unsafe_code)` crates can't make |

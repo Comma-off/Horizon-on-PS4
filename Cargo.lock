@@ -2799,9 +2799,13 @@ dependencies = [
  "horizon-ps4",
  "horizon-theme",
  "horizon-world",
+ "serde",
  "serde_json",
  "tempfile",
+ "toml",
+ "ureq",
  "winresource",
+ "zip",
 ]
 
 [[package]]
@@ -3417,6 +3421,19 @@ dependencies = [
  "png",
  "serde_json",
  "sha1 0.10.7",
+ "ureq",
+]
+
+[[package]]
+name = "horizon-ps4-app"
+version = "0.1.0"
+dependencies = [
+ "horizon-addresses",
+ "horizon-game",
+ "horizon-platform",
+ "horizon-ps4",
+ "horizon-release-sign",
+ "png",
  "ureq",
 ]
 

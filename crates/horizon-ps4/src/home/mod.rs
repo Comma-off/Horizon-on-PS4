@@ -3,11 +3,13 @@
 
 pub mod canvas;
 pub mod mods;
+pub mod store;
 
 use crate::setup::first_start::Key;
 use canvas::{Canvas, Colour, Face, HEIGHT, WIDTH};
 use mods::Mod;
 use std::path::{Path, PathBuf};
+use store::Offer;
 
 const DEEP: Colour = 0x07302f;
 const TILE: Colour = 0x0b5c5a;
@@ -22,11 +24,17 @@ const LEFT: f32 = 128.0;
 const HORIZON: f32 = 800.0;
 /// Rows that fit on a page under its title.
 const ROWS: usize = 6;
+/// A row across the page, with a smaller line under its name.
+const WIDE: f32 = 1664.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Home,
     Mods,
+    /// The mods to download.
+    Browse,
+    /// One of them.
+    Offer,
     Account,
 }
 
@@ -35,6 +43,12 @@ pub enum Page {
 pub enum Event {
     Stay,
     Play,
+    /// The list of mods to download is wanted: [`Home::offered`] takes it.
+    Browse,
+    /// [`Home::chosen`] is to be installed or updated.
+    Install,
+    /// [`Home::chosen`] is to be removed.
+    Remove,
     SignIn,
     SignOut,
     Quit,
@@ -45,6 +59,9 @@ pub struct Home {
     pub page: Page,
     row: usize,
     mods: Vec<Mod>,
+    offers: Vec<Offer>,
+    /// The one of them looked at.
+    offer: usize,
     account: Option<String>,
     /// Whether this build has an app ID to sign in with.
     can_sign_in: bool,
@@ -61,6 +78,8 @@ impl Home {
             page: Page::Home,
             row: 0,
             mods: mods::installed(dir),
+            offers: Vec::new(),
+            offer: 0,
             account,
             can_sign_in,
             problem: None,
@@ -71,10 +90,61 @@ impl Home {
         self.account = account;
     }
 
+    /// The mods to download, as [`Event::Browse`] asked: shown, or why there are none.
+    pub fn offered(&mut self, offers: Result<Vec<Offer>, String>) {
+        match offers {
+            Ok(offers) => {
+                self.offers = offers;
+                (self.page, self.row) = (Page::Browse, 0);
+            }
+            Err(e) => self.problem = Some(e),
+        }
+    }
+
+    pub fn chosen(&self) -> Option<&Offer> {
+        (self.page == Page::Offer).then(|| self.offers.get(self.offer)).flatten()
+    }
+
+    /// The chosen mod was installed with these IDs, or wasn't.
+    pub fn was_installed(&mut self, ids: Result<Vec<String>, String>) {
+        let on = ids.and_then(|ids| {
+            for offer in self.offers.iter_mut().filter(|o| ids.contains(&o.id)) {
+                offer.installed = Some(offer.version.clone());
+            }
+            ids.iter().try_for_each(|id| mods::switch(&self.dir, id, true))
+        });
+        self.problem = on.err();
+        self.mods = mods::installed(&self.dir);
+    }
+
+    pub fn was_removed(&mut self, result: Result<(), String>) {
+        let off = result.and_then(|()| {
+            let offer = self.offers.get_mut(self.offer).ok_or("No mod is chosen.")?;
+            offer.installed = None;
+            mods::switch(&self.dir, &offer.id, false)
+        });
+        self.problem = off.err();
+        self.row = 0;
+        self.mods = mods::installed(&self.dir);
+    }
+
+    /// What can be done with the chosen mod.
+    fn actions(&self) -> Vec<(&'static str, Event)> {
+        match self.chosen() {
+            None => Vec::new(),
+            Some(o) if o.has_update() => vec![("Update", Event::Install), ("Remove", Event::Remove)],
+            Some(Offer { installed: Some(_), .. }) => vec![("Remove", Event::Remove)],
+            Some(_) => vec![("Install", Event::Install)],
+        }
+    }
+
     fn rows(&self) -> usize {
         match self.page {
             Page::Home => MENU.len(),
-            Page::Mods => self.mods.len(),
+            // The first row leads to the downloads.
+            Page::Mods => self.mods.len() + 1,
+            Page::Browse => self.offers.len(),
+            Page::Offer => self.actions().len(),
             Page::Account => usize::from(self.account.is_some() || self.can_sign_in),
         }
     }
@@ -84,6 +154,10 @@ impl Home {
         match key {
             Key::Up => self.row = self.row.saturating_sub(1),
             Key::Down => self.row = (self.row + 1).min(self.rows().saturating_sub(1)),
+            Key::Back if self.page == Page::Offer => {
+                (self.page, self.row) = (Page::Browse, self.offer);
+            }
+            Key::Back if self.page == Page::Browse => (self.page, self.row) = (Page::Mods, 0),
             Key::Back if self.page != Page::Home => {
                 self.row = if self.page == Page::Mods { 1 } else { 2 };
                 self.page = Page::Home;
@@ -102,8 +176,16 @@ impl Home {
                 self.page = [Page::Mods, Page::Account][row - 1];
                 self.row = 0;
             }
+            (Page::Mods, 0) => return Event::Browse,
+            (Page::Browse, row) => {
+                if row < self.offers.len() {
+                    self.offer = row;
+                    (self.page, self.row) = (Page::Offer, 0);
+                }
+            }
+            (Page::Offer, row) => return self.actions().get(row).map_or(Event::Stay, |a| a.1),
             (Page::Mods, row) => {
-                if let Some(Mod { id: Some(id), on, .. }) = self.mods.get_mut(row) {
+                if let Some(Mod { id: Some(id), on, .. }) = self.mods.get_mut(row - 1) {
                     match mods::switch(&self.dir, id, !*on) {
                         Ok(()) => *on = !*on,
                         Err(e) => self.problem = Some(e),
@@ -122,6 +204,8 @@ impl Home {
         match self.page {
             Page::Home => self.draw_home(c),
             Page::Mods => self.draw_mods(c),
+            Page::Browse => self.draw_offers(c),
+            Page::Offer => self.draw_offer(c),
             Page::Account => self.draw_account(c),
         }
         if let Some(problem) = &self.problem {
@@ -155,33 +239,96 @@ impl Home {
 
     fn draw_mods(&self, c: &mut Canvas) {
         title(c, "Mods");
-        if self.mods.is_empty() {
-            paragraph(
-                c,
-                290.0,
-                "No mods are installed. Put Horizon mods (.hmod files) in /data/horizon/horizon-mods, \
-                 then open Horizon again.",
-            );
-        }
         // The selected row stays in view.
         let first = self.row.saturating_sub(ROWS - 1);
-        for (i, m) in self.mods.iter().enumerate().skip(first).take(ROWS) {
-            let y = 230.0 + (i - first) as f32 * 112.0;
+        let place = |i: usize| 230.0 + (i - first) as f32 * 112.0;
+        if first == 0 {
+            row(c, place(0), WIDE, self.row == 0, "Get more mods", "");
+            detail(c, place(0), "Browse the mods made for Horizon and download them");
+        }
+        if self.mods.is_empty() {
+            paragraph(c, 420.0, "No mods are installed yet.");
+        }
+        for (i, m) in self.mods.iter().enumerate() {
+            let i = i + 1;
+            if i < first || i >= first + ROWS {
+                continue;
+            }
             let state = match (&m.id, m.on) {
                 (None, _) => "",
                 (_, true) => "On",
                 (_, false) => "Off",
             };
-            row(c, y, 1664.0, i == self.row, &m.name, state);
-            c.text_within(Face::Regular, 28.0, LEFT + 32.0, y + 90.0, 1500.0, SOFT, &m.detail);
+            row(c, place(i), WIDE, i == self.row, &m.name, state);
+            detail(c, place(i), &m.detail);
         }
-        let x = match self.mods.get(self.row) {
-            Some(Mod { id: Some(_), on, .. }) => {
-                hint(c, LEFT, 1000.0, true, if *on { "Turn off" } else { "Turn on" }) + 56.0
-            }
-            _ => LEFT,
+        let action = match self.row.checked_sub(1).and_then(|i| self.mods.get(i)) {
+            None => Some("Select"),
+            Some(Mod { id: None, .. }) => None,
+            Some(Mod { on: true, .. }) => Some("Turn off"),
+            Some(_) => Some("Turn on"),
         };
-        hint(c, x, 1000.0, false, "Back");
+        hints(c, action);
+    }
+
+    fn draw_offers(&self, c: &mut Canvas) {
+        title(c, "Get more mods");
+        let count = format!("{} mods", self.offers.len());
+        let width = c.text_width(Face::Regular, 34.0, &count);
+        c.text(Face::Regular, 34.0, LEFT + WIDE - 32.0 - width, 172.0, SOFT, &count);
+        if self.offers.is_empty() {
+            paragraph(c, 290.0, "There are no mods for this version of Horizon yet.");
+        }
+        let first = self.row.saturating_sub(ROWS - 1);
+        for (i, o) in self.offers.iter().enumerate().skip(first).take(ROWS) {
+            let y = 230.0 + (i - first) as f32 * 112.0;
+            let state = match &o.installed {
+                Some(_) if o.has_update() => "Update".into(),
+                Some(_) => "Installed".into(),
+                None => store::size(o.size),
+            };
+            row(c, y, WIDE, i == self.row, &o.name, &state);
+            detail(c, y, &o.summary);
+        }
+        hints(c, (!self.offers.is_empty()).then_some("Select"));
+    }
+
+    fn draw_offer(&self, c: &mut Canvas) {
+        let Some(o) = self.chosen() else { return };
+        c.text_within(Face::SemiBold, 88.0, LEFT, 172.0, WIDE, PAPER, &o.name);
+        let version = match &o.installed {
+            Some(have) if o.has_update() => format!("{have} installed, {} is out", o.version),
+            Some(have) => format!("{have} installed"),
+            None => format!("{}, {}", o.version, store::size(o.size)),
+        };
+        let by = if o.authors.is_empty() { version } else { format!("By {}. {version}", o.authors) };
+        c.text_within(Face::Regular, 32.0, LEFT, 232.0, WIDE, SOFT, &by);
+        let mut y = 280.0;
+        for (i, (name, _)) in self.actions().into_iter().enumerate() {
+            row(c, y, 880.0, i == self.row, name, "");
+            y += 96.0;
+        }
+        y += 54.0;
+        if !o.needs.is_empty() {
+            let needs = format!("Also installs what it needs: {}", o.needs.join(", "));
+            c.text_within(Face::Medium, 32.0, LEFT, y, WIDE, PAPER, &needs);
+            y += 60.0;
+        }
+        let mut text = store::plain(&o.description);
+        if text.is_empty() {
+            text.push(o.summary.clone());
+        }
+        'text: for paragraph in &text {
+            for line in c.wrapped(Face::Regular, 32.0, 1500.0, paragraph) {
+                if y > 890.0 {
+                    break 'text;
+                }
+                c.text(Face::Regular, 32.0, LEFT, y, SOFT, &line);
+                y += 46.0;
+            }
+            y += 16.0;
+        }
+        hints(c, Some("Select"));
     }
 
     fn draw_account(&self, c: &mut Canvas) {
@@ -245,14 +392,26 @@ fn paragraph(c: &mut Canvas, y: f32, text: &str) -> f32 {
 /// A row of a list: what it is, and its value at the right.
 fn row(c: &mut Canvas, y: f32, width: f32, selected: bool, name: &str, value: &str) {
     if selected {
-        c.rect([LEFT, y, width, 84.0], 12.0, PLATE);
+        let height = if width < WIDE { 84.0 } else { 106.0 };
+        c.rect([LEFT, y, width, height], 12.0, PLATE);
     }
-    let baseline = y + if width > 1600.0 { 50.0 } else { 58.0 };
+    let baseline = y + if width < WIDE { 58.0 } else { 50.0 };
     let (face, colour) = if selected { (Face::SemiBold, PAPER) } else { (Face::Medium, SOFT) };
     let taken = c.text_width(Face::Regular, 34.0, value);
     let colour_of_value = if selected { PAPER } else { SOFT };
     c.text(Face::Regular, 34.0, LEFT + width - 32.0 - taken, baseline, colour_of_value, value);
     c.text_within(face, 48.0, LEFT + 32.0, baseline, width - taken - 110.0, colour, name);
+}
+
+/// The smaller line of a row as wide as [`WIDE`].
+fn detail(c: &mut Canvas, y: f32, text: &str) {
+    c.text_within(Face::Regular, 28.0, LEFT + 32.0, y + 90.0, 1500.0, SOFT, text);
+}
+
+/// What Cross does, when it does anything, and Circle's way back.
+fn hints(c: &mut Canvas, action: Option<&str>) {
+    let x = action.map_or(LEFT, |action| hint(c, LEFT, 1000.0, true, action) + 56.0);
+    hint(c, x, 1000.0, false, "Back");
 }
 
 /// A button and what it does, and where that ends.

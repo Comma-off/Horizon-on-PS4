@@ -259,6 +259,31 @@ pub fn install(
     })
 }
 
+/// Removes the content mod `id` [`install`] or the launcher put in `home` from the registry, and its
+/// entry. Turning it off is the caller's, as turning it on is.
+pub fn remove(home: &Path, id: &str) -> Result<(), String> {
+    let _lock = horizon_mod_package::install_lock::lock_home(home)
+        .map_err(|e| format!("cannot lock mod browser in {}: {e}", home.display()))?;
+    let mut list = Installed::load(home)?;
+    let i = list
+        .position(id)
+        .ok_or_else(|| format!("{id} wasn't installed from Horizon's registry"))?;
+    let relative = format!("{}/{id}.hmod", crate::mod_list::DIR);
+    // Only where `install` puts a content mod: the entry is a file anyone can edit.
+    if list.entries[i]["file"].as_str() != Some(relative.as_str()) {
+        return Err("code mods are installed and updated in the launcher".into());
+    }
+    let file = home.join(&relative);
+    match fs::remove_file(&file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("{}: {e}", file.display()));
+        }
+        _ => {}
+    }
+    list.entries.remove(i);
+    list.save(home)
+}
+
 /// Downloads `url` (at most `max` bytes): `https://` only, or a `file://` path
 /// when the index itself is a local test registry.
 pub fn download(url: &str, max: u64) -> Result<Vec<u8>, String> {

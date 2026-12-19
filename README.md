@@ -26,9 +26,10 @@ Tested on a PS4 Pro with firmware 13.52 and GoldHEN. No other console or firmwar
 | Sound | Works |
 | Getting the game files on the console | Works in a test |
 | Microsoft account sign-in on the console | Written, needs Mojang's approval of the app |
-| Quick loading after the first start | Has a known problem with newly downloaded files |
+| Quick loading after the first start | Works: about 10 seconds |
 | On-screen keyboard | Partly written |
-| Launcher and mod browser | Planned |
+| Home screen | Works |
+| Downloading Horizon's mods | Works for mods without code |
 | Content from Fabric mods | Planned, see [Mods](#mods) |
 
 ## What you will need
@@ -46,6 +47,10 @@ services. Servers you join see your player name and ID, not your sign-in. This p
 Horizon's extras, such as [cosmetics](docs/cosmetics.md), can send player IDs to Horizon's service.
 
 ## Mods
+
+The home screen's Mods page lists Horizon's own mods and downloads them. The list is signed by Horizon, and each
+file is checked against it. Only mods without code of their own are offered, such as new blocks, items and
+structures: the others have to be built on a computer, or haven't been tried on a PS4 yet.
 
 Horizon does not run Java, so Fabric mods will not run as they are. Horizon can convert what a mod carries as
 data, such as blocks, items, recipes and textures. The plan is to bring that to the console: mods that mostly add
@@ -88,6 +93,7 @@ On the console, the game keeps its worlds, settings and resources in `/data/hori
 | Path | What it is |
 |---|---|
 | [`crates/horizon-ps4`](crates/horizon-ps4) | Controller, sound, sign-in, downloads and start-up settings for the PS4 |
+| [`crates/horizon-ps4-app`](crates/horizon-ps4-app) | The program itself, and the signed list of mods |
 | [`ps4/shim`](ps4/shim) | The C layer between Rust and the console's system libraries |
 | [`ps4/build.sh`](ps4/build.sh), [`ps4/orbis-cc.sh`](ps4/orbis-cc.sh), [`ps4/orbis-ld.sh`](ps4/orbis-ld.sh) | Build, C compiler and link scripts |
 | [`ps4/smoke`](ps4/smoke) | The toolchain test |

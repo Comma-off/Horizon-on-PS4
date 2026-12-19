@@ -20,6 +20,8 @@
 #![forbid(unsafe_code)]
 
 mod look;
+#[cfg(feature = "ps4")]
+pub mod mod_store;
 
 /// Identifies an executable as the game for launcher imports, without an API version or build id.
 pub const GAME_IDENTITY: [u8; horizon_mod_package::game_identity::MARK.len()] =
@@ -52,14 +54,6 @@ pub fn give_menu_look() {
 /// (`horizon_platform::hooks::register`) before calling it. The menus get the platform's look
 /// first ([`give_menu_look`]); the engine alone draws vanilla's neutral one.
 pub fn main() {
-    #[cfg(target_vendor = "sony")]
-    {
-        horizon_ps4::init();
-        match horizon_ps4::first_start() {
-            Some(args) => horizon_client::entry::set_default_args(args),
-            None => horizon_ps4::exit_cleanly(0),
-        }
-    }
     give_menu_look();
     #[cfg(feature = "controllers")]
     horizon_gamecontroller::register();
@@ -69,8 +63,21 @@ pub fn main() {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);
     horizon_mod_host::main_with(Vec::new(), &[], &[], startup);
+}
+
+/// [`main`] on a PlayStation 4: the console's parts, the first start and the home screen come
+/// first. `refresh` brings the list of mods the home screen offers up to date.
+#[cfg(all(feature = "ps4", target_vendor = "sony"))]
+pub fn main_ps4(refresh: mod_store::Refresh) {
+    horizon_ps4::init();
+    let store = mod_store::ModStore::new(&horizon_ps4::data_dir(), refresh);
+    match horizon_ps4::first_start(&store) {
+        Some(args) => horizon_client::entry::set_default_args(args),
+        None => horizon_ps4::exit_cleanly(0),
+    }
+    drop(store);
+    main();
     // Returning from `main` counts as a crash on the console.
-    #[cfg(target_vendor = "sony")]
     horizon_ps4::exit_cleanly(0);
 }
 

@@ -1,0 +1,31 @@
+[package]
+name = "horizon-ps4-app"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The PlayStation 4 executable: the platform's game with Horizon's signed list of mods plugged in (ps4/README.md)"
+
+[[bin]]
+name = "horizon-ps4-app"
+path = "src/main.rs"
+test = false
+
+[features]
+# What the console's build has of the game: a feature, so that building the whole workspace doesn't
+# give the PC's game the console's allocator.
+console = ["horizon-game/horizon-extras", "horizon-game/system-allocator"]
+
+[dependencies]
+horizon-addresses = { path = "../horizon-addresses" }
+horizon-game = { path = "../horizon-game", default-features = false, features = ["ps4"] }
+horizon-platform = { path = "../horizon-platform", features = ["mod-index"] }
+horizon-release-sign = { path = "../horizon-release-sign" }
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[dev-dependencies]
+horizon-ps4 = { path = "../horizon-ps4" }
+png = "0.18"
+
+[lints]
+workspace = true
