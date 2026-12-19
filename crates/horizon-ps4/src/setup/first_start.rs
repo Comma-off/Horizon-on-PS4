@@ -13,6 +13,8 @@ pub enum Key {
     Confirm,
     /// Circle.
     Back,
+    Up,
+    Down,
 }
 
 /// The screen and the pad.
@@ -47,6 +49,59 @@ pub enum Outcome {
 }
 
 impl Setup<'_> {
+    fn account_file(&self) -> PathBuf {
+        self.base.join("account.json")
+    }
+
+    /// The saved account's player name.
+    pub fn signed_in_as(&self) -> Option<String> {
+        msa::Account::load(&self.account_file()).map(|account| account.name)
+    }
+
+    /// The home screen's Play: signed in when there is a saved account, else offline.
+    pub fn play(&self, ui: &dyn Ui) -> Outcome {
+        if (self.prepared)() && self.signed_in_as().is_none() {
+            ui.page("Starting Horizon", &[]);
+            return Outcome::Play { session: None };
+        }
+        self.run(ui)
+    }
+
+    pub fn sign_in_now(&self, ui: &dyn Ui) {
+        if let Some(id) = self.client_id {
+            // Gone back or failed, the player has seen so and stays signed out.
+            let _ = self.account(ui, id);
+        }
+    }
+
+    /// Asks first, then takes the sign-in off this console.
+    pub fn sign_out(&self, ui: &dyn Ui) {
+        ui.page(
+            "Sign out?",
+            &[
+                "Your worlds and settings stay. You can sign in again at any time.",
+                "",
+                "Cross: sign out",
+                "Circle: stay signed in",
+            ],
+        );
+        if ask(ui) != Key::Confirm {
+            return;
+        }
+        for file in [self.account_file(), self.base.join("session.json")] {
+            match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    ui.note(&format!("Setup: not signed out: {}: {e}", file.display()));
+                    ui.page("Signing out didn't work", &[&e.to_string(), "", "Circle: back"]);
+                    ask(ui);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        ui.note("Setup: signed out");
+    }
+
     pub fn run(&self, ui: &dyn Ui) -> Outcome {
         let account = match self.client_id {
             Some(id) => match self.account(ui, id) {
@@ -87,7 +142,7 @@ impl Setup<'_> {
 
     /// The signed-in player. None: they play offline, which needs the files to be here already.
     fn account(&self, ui: &dyn Ui, id: &str) -> Result<Option<msa::Account>, Outcome> {
-        let path = self.base.join("account.json");
+        let path = self.account_file();
         if let Some(saved) = msa::Account::load(&path) {
             if !saved.needs_renewal() {
                 return Ok(Some(saved));
@@ -131,7 +186,7 @@ impl Setup<'_> {
     }
 
     fn way_back(&self) -> &'static str {
-        if (self.prepared)() { "Circle: play offline" } else { "Circle: close Horizon" }
+        if (self.prepared)() { "Circle: stay signed out" } else { "Circle: close Horizon" }
     }
 
     fn keep(&self, ui: &dyn Ui, account: &msa::Account, path: &Path) {
@@ -243,7 +298,7 @@ fn describe(step: Option<&Step>) -> String {
 
 fn ask(ui: &dyn Ui) -> Key {
     loop {
-        if let Some(key) = ui.key() {
+        if let Some(key @ (Key::Confirm | Key::Back)) = ui.key() {
             return key;
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -383,6 +438,29 @@ mod tests {
         assert!(player.saw(msa::DOES_NOT_OWN));
         let player = Player::new(&[("The game files are missing", Key::Back)]);
         assert_eq!(run(&server, &dir, None, &player, install), Outcome::Quit);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn signing_out_asks_first_and_takes_every_token_off_the_console() {
+        let (server, dir) = (Server::new(), folder("signout"));
+        msa::tests::services(&server, msa::tests::OWNED);
+        server.answer("/ms/token", 200, msa::tests::TOKENS);
+        std::fs::write(dir.join("ready"), "").unwrap();
+        run(&server, &dir, Some("app"), &Player::new(&[]), &|_, _| Ok(()));
+        let ready = dir.join("ready");
+        let setup = Setup {
+            endpoints: msa::tests::endpoints(&server),
+            client_id: Some("app"),
+            base: &dir,
+            prepared: &|| ready.is_file(),
+            install: &|_, _| Ok(()),
+        };
+        setup.sign_out(&Player::new(&[("Sign out?", Key::Back)]));
+        assert!(setup.signed_in_as().is_some());
+        setup.sign_out(&Player::new(&[("Sign out?", Key::Down), ("Sign out?", Key::Confirm)]));
+        assert!(!dir.join("account.json").exists() && !dir.join("session.json").exists());
+        assert_eq!(setup.play(&Player::new(&[])), Outcome::Play { session: None });
         std::fs::remove_dir_all(dir).unwrap();
     }
 

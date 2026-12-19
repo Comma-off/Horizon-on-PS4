@@ -135,30 +135,13 @@ static void draw_log(uint32_t colour, const char *title) {
     }
 }
 
-// What the first start shows instead of the log (crates/horizon-ps4/src/setup/first_start.rs).
-static char g_page_title[128], g_page[2048];
+// The launcher's page is up instead of the log (crates/horizon-ps4/src/home).
+static int g_picture;
 
-static void draw_page(void) {
-    int rows = horizon_screen_rows() - 2;
-    const char *from = g_page;
-    horizon_screen_line(0, COLOUR_GOOD, g_page_title);
-    horizon_screen_line(1, COLOUR_TEXT, "");
-    for (int row = 0; row < rows; ++row) {
-        char line[256];
-        size_t length = strcspn(from, "\n"), kept = length < sizeof(line) ? length : sizeof(line) - 1;
-        memcpy(line, from, kept);
-        line[kept] = 0;
-        horizon_screen_line(row + 2, COLOUR_TEXT, line);
-        from += length + (from[length] == '\n');
-    }
-    horizon_screen_status("");
-}
-
-void horizon_ps4_page(const char *title, const char *text) {
+void horizon_ps4_picture(const uint32_t *pixels) {
     pthread_mutex_lock(&g_screen_lock);
-    snprintf(g_page_title, sizeof(g_page_title), "%s", title);
-    snprintf(g_page, sizeof(g_page), "%s", text);
-    if (!g_ended && horizon_screen_is_open()) draw_page();
+    g_picture = 1;
+    if (!g_ended && horizon_screen_is_open()) horizon_screen_picture(pixels);
     pthread_mutex_unlock(&g_screen_lock);
 }
 
@@ -167,8 +150,8 @@ static void *show_start(void *unused) {
     for (int half_seconds = 0;; ++half_seconds) {
         pthread_mutex_lock(&g_screen_lock);
         int showing = !g_ended && horizon_screen_is_open();
-        if (showing && g_page[0]) {
-            draw_page();
+        if (showing && g_picture) {
+            horizon_screen_show();
         } else if (showing) {
             char status[64];
             draw_log(COLOUR_GOOD, "Horizon is starting");
@@ -197,6 +180,7 @@ static void game_over(const char *title) {
         }
     }
     if (horizon_screen_is_open()) {
+        horizon_screen_picture(NULL);
         draw_log(COLOUR_BAD, title);
     } else {
         horizon_ps4_notify(title);

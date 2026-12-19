@@ -3405,12 +3405,16 @@ dependencies = [
 name = "horizon-ps4"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "horizon-client-input",
  "horizon-client-render",
  "horizon-core",
  "horizon-hooks",
+ "horizon-mod-package",
  "horizon-prepare",
+ "horizon-theme",
  "log",
+ "png",
  "serde_json",
  "sha1 0.10.7",
  "ureq",

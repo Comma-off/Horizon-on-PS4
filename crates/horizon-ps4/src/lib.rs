@@ -7,6 +7,7 @@
 //!   (`sceSystemServiceLoadExec`)
 //! - First start: Microsoft sign-in and the player's own game files from Mojang ([`setup`])
 
+pub mod home;
 pub mod setup;
 
 use horizon_client_input::gamepad::{self, Button, PadState};
@@ -71,7 +72,7 @@ unsafe extern "C" {
     fn horizon_ps4_pad_set_lightbar(handle: i32, r: u8, g: u8, b: u8) -> i32;
     fn horizon_ps4_pad_set_vibration(handle: i32, large_motor: u8, small_motor: u8) -> i32;
     fn horizon_ps4_log(line: *const core::ffi::c_char);
-    fn horizon_ps4_page(title: *const core::ffi::c_char, text: *const core::ffi::c_char);
+    fn horizon_ps4_picture(pixels: *const u32);
     fn horizon_ps4_audio_open(samples_per_grain: i32) -> i32;
     fn horizon_ps4_audio_output(handle: i32, pcm_stereo: *const i16) -> i32;
     fn horizon_ps4_audio_close(handle: i32);
@@ -357,31 +358,77 @@ pub fn data_dir() -> PathBuf {
     }
 }
 
-/// The text screen and the pad, until the game opens its window.
+/// Turns the pad's state into key presses: one when a button goes down, and more while a
+/// direction is held.
+#[derive(Default)]
+pub struct PadKeys {
+    /// What is down, and when it counts again.
+    held: Option<(setup::first_start::Key, u64)>,
+    started: bool,
+}
+
+impl PadKeys {
+    const FIRST_REPEAT: u64 = 400;
+    const REPEAT: u64 = 130;
+
+    pub fn read(&mut self, state: &PadState, now: u64) -> Option<setup::first_start::Key> {
+        use setup::first_start::Key;
+        let y = state.left[1];
+        let down = [
+            (Key::Back, state.held(Button::East)),
+            (Key::Confirm, state.held(Button::South)),
+            (Key::Up, state.held(Button::DPadUp) || y > 0.6),
+            (Key::Down, state.held(Button::DPadDown) || y < -0.6),
+        ];
+        let key = down.into_iter().find_map(|(key, down)| down.then_some(key));
+        // A button held since before the launcher opened was meant for something else.
+        let first = !std::mem::replace(&mut self.started, true);
+        match (key, self.held) {
+            (None, _) => {
+                self.held = None;
+                None
+            }
+            (Some(key), Some((held, again))) if key == held => {
+                let repeats = !matches!(key, Key::Confirm | Key::Back);
+                (repeats && now >= again).then(|| {
+                    self.held = Some((key, now + Self::REPEAT));
+                    key
+                })
+            }
+            (Some(key), _) => {
+                self.held = Some((key, now + Self::FIRST_REPEAT));
+                (!first).then_some(key)
+            }
+        }
+    }
+}
+
+/// The launcher's screen and the pad, until the game opens its window.
 #[cfg(target_vendor = "sony")]
 struct StartScreen {
-    held: std::cell::Cell<[bool; 2]>,
+    canvas: std::cell::RefCell<home::canvas::Canvas>,
+    keys: std::cell::RefCell<PadKeys>,
+}
+
+#[cfg(target_vendor = "sony")]
+impl StartScreen {
+    fn show(&self, draw: impl FnOnce(&mut home::canvas::Canvas)) {
+        let mut canvas = self.canvas.borrow_mut();
+        draw(&mut canvas);
+        unsafe { horizon_ps4_picture(canvas.pixels.as_ptr()) }
+    }
 }
 
 #[cfg(target_vendor = "sony")]
 impl setup::first_start::Ui for StartScreen {
     fn page(&self, title: &str, lines: &[&str]) {
-        if let (Ok(title), Ok(text)) = (CString::new(title), CString::new(lines.join("\n"))) {
-            unsafe { horizon_ps4_page(title.as_ptr(), text.as_ptr()) }
-        }
+        self.show(|canvas| home::draw_page(canvas, title, lines));
     }
 
     fn key(&self) -> Option<setup::first_start::Key> {
         use gamepad::fallback::FallbackBackend;
-        use setup::first_start::Key;
         let (state, _) = DUALSHOCK4_BACKEND.poll()?;
-        let down = [Button::South, Button::East].map(|b| state.held(b));
-        let before = self.held.replace(down);
-        match [down[0] && !before[0], down[1] && !before[1]] {
-            [_, true] => Some(Key::Back),
-            [true, _] => Some(Key::Confirm),
-            _ => None,
-        }
+        self.keys.borrow_mut().read(&state, now_millis())
     }
 
     fn note(&self, line: &str) {
@@ -397,11 +444,11 @@ fn note(line: &str) {
     }
 }
 
-/// Signs the player in and gets the game files if they are missing, then gives the arguments the
-/// game starts with. `None`: the player closed it.
+/// Gets the game files if they are missing, shows the home screen, and gives the arguments the
+/// game starts with on Play. `None`: the player closed it.
 #[cfg(target_vendor = "sony")]
 pub fn first_start() -> Option<Vec<std::ffi::OsString>> {
-    use setup::first_start::{Outcome, Setup};
+    use setup::first_start::{Outcome, Setup, Ui};
     let base = data_dir();
     let marked = |dir: &Path| dir.join("horizon-resources.json").is_file();
     let target = prepared_resources_dir(&base);
@@ -414,17 +461,39 @@ pub fn first_start() -> Option<Vec<std::ffi::OsString>> {
         let tell = |line: &str| note(&format!("Setup: {line}"));
         setup::install(&source, &facts, &base, &target, cancel, step, &tell)
     };
-    let outcome = Setup {
+    let setup = Setup {
         endpoints: setup::msa::Endpoints::live(),
         client_id: setup::msa::client_id(),
         base: &base,
         prepared: &|| marked(&resources()),
         install: &install,
+    };
+    let screen = StartScreen { canvas: Default::default(), keys: Default::default() };
+    if !(setup.prepared)() && setup.run(&screen) == Outcome::Quit {
+        return None;
     }
-    .run(&StartScreen { held: [true; 2].into() });
-    match outcome {
-        Outcome::Quit => None,
-        Outcome::Play { session } => Some(launch_args(base.clone(), resources(), session)),
+    let mut home = home::Home::new(&base, setup.signed_in_as(), setup.client_id.is_some());
+    note("Home screen");
+    loop {
+        screen.show(|canvas| home.draw(canvas));
+        let key = loop {
+            if let Some(key) = screen.key() {
+                break key;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        };
+        match home.press(key) {
+            home::Event::Stay => {}
+            home::Event::Play => {
+                if let Outcome::Play { session } = setup.play(&screen) {
+                    return Some(launch_args(base.clone(), resources(), session));
+                }
+            }
+            home::Event::SignIn => setup.sign_in_now(&screen),
+            home::Event::SignOut => setup.sign_out(&screen),
+            home::Event::Quit => return None,
+        }
+        home.set_account(setup.signed_in_as());
     }
 }
 
@@ -459,18 +528,22 @@ pub fn default_resources_dir(base: &Path, is_prepared: impl Fn(&Path) -> bool) -
 }
 
 /// The arguments the game starts with on a console, which has no command line: its folders,
-/// fullscreen at 1080p and a render distance the PS4's Jaguar cores keep up with.
+/// fullscreen at 1080p and, until the player has settings, a render distance the PS4's Jaguar
+/// cores keep up with.
 pub fn launch_args(
     base: PathBuf,
     resources: PathBuf,
     session: Option<PathBuf>,
 ) -> Vec<std::ffi::OsString> {
     let mut args: Vec<std::ffi::OsString> = Vec::new();
+    if !base.join("options.txt").is_file() {
+        args.push("--render-distance".into());
+        args.push("6".into());
+    }
     for (flag, value) in [
         ("--resources", resources.into_os_string()),
         ("--game-dir", base.clone().into_os_string()),
         ("--home", base.into_os_string()),
-        ("--render-distance", "6".into()),
         ("--width", "1920".into()),
         ("--height", "1080".into()),
     ] {
@@ -639,6 +712,46 @@ mod tests {
         let mapped = map_raw_pad_state(&raw);
         assert_eq!(mapped.triggers[0], 1.0);
         assert_eq!(mapped.triggers[1], 0.0);
+    }
+
+    #[test]
+    fn the_players_render_distance_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("horizon-ps4-args-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sets_it = || {
+            let args = launch_args(dir.clone(), dir.clone(), None);
+            args.windows(2).any(|a| a[0] == "--render-distance" && a[1] == "6")
+        };
+        assert!(sets_it(), "a first start");
+        std::fs::write(dir.join("options.txt"), "renderDistance:9\n").unwrap();
+        assert!(!sets_it());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_held_direction_repeats_and_a_held_cross_does_not() {
+        use setup::first_start::Key;
+        let pad = |button: Option<Button>| {
+            let mut state = PadState::default();
+            if let Some(button) = button {
+                state.set(button, true);
+            }
+            state
+        };
+        let (cross, down, none) = (pad(Some(Button::South)), pad(Some(Button::DPadDown)), pad(None));
+        let mut keys = PadKeys::default();
+        // Cross still down from starting the app.
+        assert_eq!(keys.read(&cross, 0), None);
+        assert_eq!(keys.read(&none, 10), None);
+        assert_eq!(keys.read(&cross, 20), Some(Key::Confirm));
+        assert_eq!(keys.read(&cross, 5000), None);
+        assert_eq!(keys.read(&down, 5010), Some(Key::Down));
+        assert_eq!(keys.read(&down, 5300), None);
+        assert_eq!(keys.read(&down, 5420), Some(Key::Down));
+        assert_eq!(keys.read(&down, 5430), None);
+        let mut stick = pad(None);
+        stick.left = [0.0, 1.0];
+        assert_eq!(keys.read(&stick, 5440), Some(Key::Up));
     }
 
     #[test]

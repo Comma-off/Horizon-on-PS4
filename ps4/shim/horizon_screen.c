@@ -38,6 +38,17 @@ void horizon_screen_show(void) {
                           ORBIS_VIDEO_OUT_FLIP_VSYNC, 0);
 }
 
+void horizon_screen_picture(const uint32_t *pixels) {
+    for (int i = 0; i < 2 && g_pictures[i]; ++i) {
+        if (pixels) {
+            memcpy(g_pictures[i], pixels, WIDTH * HEIGHT * 4);
+        } else {
+            for (int p = 0; p < WIDTH * HEIGHT; ++p) g_pictures[i][p] = BACKGROUND;
+        }
+    }
+    horizon_screen_show();
+}
+
 int horizon_screen_open(void) {
     const size_t align = 0x200000, picture = 0x800000; // 1920 * 1080 * 4, rounded up
     int video = __real_sceVideoOutOpen(ORBIS_VIDEO_USER_MAIN, ORBIS_VIDEO_OUT_BUS_MAIN, 0, NULL);

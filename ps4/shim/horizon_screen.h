@@ -12,6 +12,8 @@ int horizon_screen_open(void);
 int horizon_screen_is_open(void);
 void horizon_screen_close(void);
 void horizon_screen_show(void);
+// A whole picture of 1920 x 1080 pixels; NULL clears the screen.
+void horizon_screen_picture(const uint32_t *pixels);
 int horizon_screen_rows(void);
 // One row, cut off at the edge, seen after horizon_screen_show.
 void horizon_screen_line(int row, uint32_t colour, const char *text);
