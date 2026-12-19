@@ -186,7 +186,7 @@ impl Setup<'_> {
                     let text = describe(now.as_ref());
                     // The last steps take no notice of Circle.
                     let stop = match now {
-                        Some(Step::Assembling(_) | Step::Sounds(_)) => "Almost done. Please wait.",
+                        Some(Step::Assembling(_) | Step::Sounds(_) | Step::Packing) => "Almost done. Please wait.",
                         _ => "Circle: stop",
                     };
                     let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
@@ -237,6 +237,7 @@ fn describe(step: Option<&Step>) -> String {
         Some(Step::Sounds(done)) => {
             format!("Adding the sounds: {:.0}%", done.clamp(0.0, 1.0) * 100.0)
         }
+        Some(Step::Packing) => "Packing the files for quick loading...".into(),
     }
 }
 

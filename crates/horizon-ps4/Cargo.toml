@@ -8,6 +8,7 @@ description = "PlayStation 4 (Orbis OS) platform runtime: DualShock 4 ScePad, Sc
 
 [dependencies]
 horizon-client-input = { path = "../horizon-client-input", default-features = false }
+horizon-core = { path = "../horizon-core" }
 horizon-hooks = { path = "../horizon-hooks" }
 horizon-prepare = { path = "../horizon-prepare" }
 log = "0.4"

@@ -264,6 +264,16 @@ static int copy_file(const char *from, const char *to) {
     return got < 0 ? -1 : 0;
 }
 
+// The console's kernel also lists names that were deleted or renamed away, with file number 0.
+// FreeBSD's readdir passes over them; the SDK's does not.
+static struct dirent *next_entry(DIR *directory) {
+    struct dirent *entry;
+    do {
+        entry = readdir(directory);
+    } while (entry && !entry->d_fileno);
+    return entry;
+}
+
 static int copy_tree(const char *from, const char *to) {
     struct stat found;
     if (stat(from, &found)) return -1;
@@ -276,7 +286,7 @@ static int copy_tree(const char *from, const char *to) {
     int rc = mkdir(to, 0777);
     char *paths = rc ? NULL : malloc(2 * PATH_SIZE);
     if (!rc && !paths) rc = -1;
-    for (struct dirent *entry; !rc && (entry = readdir(directory));) {
+    for (struct dirent *entry; !rc && (entry = next_entry(directory));) {
         if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
         int a = snprintf(paths, PATH_SIZE, "%s/%s", from, entry->d_name);
         int b = snprintf(paths + PATH_SIZE, PATH_SIZE, "%s/%s", to, entry->d_name);
@@ -504,7 +514,7 @@ DIR *horizon_rs_opendir(const char *path) {
 // Good until this thread's next call: Rust copies the entry at once.
 struct fbsd12_dirent *horizon_rs_readdir(DIR *directory) {
     static __thread struct fbsd12_dirent entry;
-    struct dirent *found = readdir(directory);
+    struct dirent *found = next_entry(directory);
     if (!found) return NULL;
     memset(&entry, 0, sizeof(entry));
     size_t length = strnlen(found->d_name, sizeof(entry.d_name) - 1);

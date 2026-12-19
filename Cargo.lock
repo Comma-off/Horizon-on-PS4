@@ -3407,6 +3407,7 @@ version = "0.1.0"
 dependencies = [
  "horizon-client-input",
  "horizon-client-render",
+ "horizon-core",
  "horizon-hooks",
  "horizon-prepare",
  "log",

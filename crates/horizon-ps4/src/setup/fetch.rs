@@ -443,10 +443,12 @@ mod tests {
             let out = dir.join("resources/26.3");
             super::super::install(
                 &source, Path::new(&facts), &dir, &out, &AtomicBool::new(false), &|_| {},
+                &|line| println!("{line}"),
             )
             .unwrap();
             assert!(out.join("horizon-resources.json").is_file());
             assert!(!dir.join("download").exists());
+            assert!(horizon_core::prepared_files::open(&out).is_some());
         }
     }
 }

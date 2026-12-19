@@ -22,6 +22,8 @@ pub enum Step {
     Assembling(f32),
     /// `0.0..=1.0`.
     Sounds(f32),
+    /// The file the game loads quickly from.
+    Packing,
 }
 
 /// Downloads the game into `base` and assembles it at `resources`. A stopped download goes on
@@ -33,6 +35,7 @@ pub fn install(
     resources: &Path,
     cancel: &AtomicBool,
     step: &(dyn Fn(Step) + Sync),
+    note: &(dyn Fn(&str) + Sync),
 ) -> Result<(), String> {
     let store = base.join("download");
     let files = fetch::download(
@@ -54,7 +57,7 @@ pub fn install(
             assets_dir: None,
         },
         &staging,
-        &|line| log::info!("Horizon-PS4: {line}"),
+        note,
         &|done| step(Step::Assembling(done)),
     )?;
     add_sounds(&files.asset_index, &store, &staging, &|done| step(Step::Sounds(done)))?;
@@ -62,9 +65,23 @@ pub fn install(
     std::fs::rename(&staging, resources).map_err(|e| format!("{}: {e}", resources.display()))?;
     // The resources now hold all of it.
     if let Err(e) = remove_dir(&store) {
-        log::warn!("Horizon-PS4: the finished download stays: {e}");
+        note(&format!("the finished download stays: {e}"));
     }
+    step(Step::Packing);
+    pack(resources, note);
     Ok(())
+}
+
+/// Writes `horizon-data.bin`, without which a start reads 28,000 files one by one (100 s on a
+/// PS4 rather than 9). It holds the folder's path, so it comes last. The game writes it after a
+/// start that finds none, so a failure only costs time.
+fn pack(resources: &Path, note: &(dyn Fn(&str) + Sync)) {
+    for _ in 0..2 {
+        match horizon_core::prepared_files::write(resources) {
+            Ok(()) => return,
+            Err(e) => note(&format!("no quick-loading file: {e}")),
+        }
+    }
 }
 
 /// Moves the sounds over, which assembly leaves to a step that needs a PC's launcher folders.

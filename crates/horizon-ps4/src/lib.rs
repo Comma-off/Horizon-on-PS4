@@ -385,9 +385,15 @@ impl setup::first_start::Ui for StartScreen {
     }
 
     fn note(&self, line: &str) {
-        if let Ok(line) = CString::new(line) {
-            unsafe { horizon_ps4_log(line.as_ptr()) }
-        }
+        note(line);
+    }
+}
+
+/// A line for the console's log, also before the game's own log is open.
+#[cfg(target_vendor = "sony")]
+fn note(line: &str) {
+    if let Ok(line) = CString::new(line) {
+        unsafe { horizon_ps4_log(line.as_ptr()) }
     }
 }
 
@@ -404,7 +410,9 @@ pub fn first_start() -> Option<Vec<std::ffi::OsString>> {
                    step: &(dyn Fn(setup::Step) + Sync)| {
         let facts = find_external_file(setup::FACTS)
             .ok_or_else(|| format!("This package is missing {}.", setup::FACTS))?;
-        setup::install(&setup::fetch::Source::mojang()?, &facts, &base, &target, cancel, step)
+        let source = setup::fetch::Source::mojang()?;
+        let tell = |line: &str| note(&format!("Setup: {line}"));
+        setup::install(&source, &facts, &base, &target, cancel, step, &tell)
     };
     let outcome = Setup {
         endpoints: setup::msa::Endpoints::live(),

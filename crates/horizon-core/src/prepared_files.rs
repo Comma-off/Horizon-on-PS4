@@ -390,7 +390,7 @@ pub fn write_with_readers(root: &Path, readers: usize) -> io::Result<()> {
     let tmp = root.join(format!("{FILE_NAME}.{}.tmp", std::process::id()));
     remove_abandoned(root);
     let result = (|| {
-        let mut out = BufWriter::new(File::create(&tmp)?);
+        let mut out = BufWriter::new(File::create(&tmp).map_err(|e| at(&tmp, e))?);
         out.write_all(&MAGIC)?;
         out.write_all(&VERSION.to_le_bytes())?;
         out.write_all(
@@ -428,7 +428,7 @@ pub fn write_with_readers(root: &Path, readers: usize) -> io::Result<()> {
         out.into_inner()
             .map_err(io::IntoInnerError::into_error)?
             .sync_all()?;
-        fs::rename(&tmp, root.join(FILE_NAME))
+        fs::rename(&tmp, root.join(FILE_NAME)).map_err(|e| at(&tmp, e))
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -473,8 +473,13 @@ fn read_listed(files: &[(String, PathBuf, u64)], readers: usize) -> io::Result<V
     })
 }
 
+/// `e` with the path it is about: one file of thousands.
+fn at(path: &Path, e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("{}: {e}", path.display()))
+}
+
 fn read_listed_file((_, path, len): &(String, PathBuf, u64)) -> io::Result<Vec<u8>> {
-    let bytes = fs::read(path)?;
+    let bytes = fs::read(path).map_err(|e| at(path, e))?;
     // Changed since it was listed: the offsets would be wrong.
     if bytes.len() as u64 != *len {
         return Err(io::Error::other(format!("{} changed", path.display())));
@@ -514,7 +519,7 @@ fn walk(dir: &Path, name: &str, out: &mut Vec<(String, PathBuf, u64)>) -> io::Re
             return Err(io::Error::other(format!("{} is not UTF-8", path.display())));
         };
         let child = format!("{name}/{file_name}");
-        let meta = fs::metadata(&path)?;
+        let meta = fs::metadata(&path).map_err(|e| at(&path, e))?;
         if meta.is_dir() {
             walk(&path, &child, out)?;
         } else if holds_file(&child) {
