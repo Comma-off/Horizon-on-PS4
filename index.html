@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Horizon on PS4</title>
+<meta name="description" content="An unofficial, free and open-source port of Horizon, a Minecraft: Java Edition client written in Rust, to jailbroken PlayStation 4 consoles.">
+<meta property="og:title" content="Horizon on PS4">
+<meta property="og:description" content="An unofficial, free and open-source port of Horizon to jailbroken PlayStation 4 consoles.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+:root { --deep:#07302f; --tile:#0b5c5a; --line:#ff6b4a; --paper:#f3fff6; --ink:#0c2b2a; --soft:#41625f; --rule:#c5e2d8; --link:#0b5c5a; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --paper:#061f1e; --ink:#e6f7ef; --soft:#9fc4b9; --rule:#1b4a47; --link:#9fe8cf; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font:1.0625rem/1.6 system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
+a { color:var(--link); text-underline-offset:.18em; }
+a:focus-visible { outline:3px solid var(--line); outline-offset:3px; }
+.wrap { width:min(64rem, 100% - 2.5rem); margin-inline:auto; }
+header { background:linear-gradient(var(--tile), var(--deep)); color:#f3fff6; border-bottom:.75rem solid var(--line); }
+header .wrap { padding:4.5rem 0 4rem; display:grid; grid-template-columns:1fr auto; gap:3rem; align-items:end; }
+header img { width:11rem; height:11rem; }
+h1 { font-size:clamp(2.5rem, 7vw, 4.25rem); line-height:1.02; letter-spacing:-.03em; margin:0 0 1rem; text-wrap:balance; }
+header p { font-size:1.2rem; max-width:34rem; margin:0; color:#d3f1e5; }
+header .go { margin-top:1.75rem; }
+header .go a { display:inline-block; background:#f3fff6; color:#07302f; font-weight:650; text-decoration:none; padding:.7rem 1.2rem; }
+header .go a:hover { background:#9fe8cf; }
+section { display:grid; grid-template-columns:15rem 1fr; gap:1rem 3rem; padding:3rem 0; border-bottom:1px solid var(--rule); }
+h2 { font-size:1.4rem; line-height:1.25; letter-spacing:-.01em; margin:0; text-wrap:balance; }
+section > div { max-width:40rem; }
+section p, section ul, section ol { margin:0 0 1rem; }
+section > div > :last-child { margin-bottom:0; }
+ul, ol { padding-left:1.25rem; }
+li + li { margin-top:.4rem; }
+table { border-collapse:collapse; width:100%; }
+td { padding:.55rem 0; border-bottom:1px solid var(--rule); vertical-align:top; }
+tr:last-child td { border-bottom:0; }
+td:last-child { padding-left:1.5rem; color:var(--soft); }
+footer { padding:2.5rem 0 4rem; color:var(--soft); font-size:.95rem; }
+footer strong { color:var(--ink); }
+@media (max-width:46rem) {
+  header .wrap { grid-template-columns:1fr; gap:2rem; padding:3rem 0; }
+  header img { width:6.5rem; height:6.5rem; order:-1; }
+  section { grid-template-columns:1fr; padding:2.25rem 0; }
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div>
+    <h1>Horizon on PS4</h1>
+    <p>An unofficial port of <a href="https://github.com/horizon-rust/horizon" style="color:inherit">Horizon</a>, a Minecraft: Java Edition client written in Rust, to jailbroken PlayStation 4 consoles. Free and open source.</p>
+    <p class="go"><a href="https://github.com/Comma-off/Horizon-on-PS4">See the code on GitHub</a></p>
+  </div>
+  <img src="logo.svg" alt="" width="176" height="176">
+</div></header>
+<main class="wrap">
+<section>
+  <h2>What it is</h2>
+  <div>
+    <p>Horizon is Minecraft: Java Edition 26.3 rewritten in Rust. This project adds what it needs to run natively on a PS4 that can run homebrew: graphics, sound, the controller and first-time setup.</p>
+    <p>It is in early development and has only been tested on one console, a PS4 Pro. There is nothing to download yet.</p>
+  </div>
+</section>
+<section>
+  <h2>You need to own the game</h2>
+  <div>
+    <p>This project contains no Minecraft files. The port is built to get them like this:</p>
+    <ol>
+      <li>The console shows a short code. You type it on Microsoft's own page, on your phone or PC.</li>
+      <li>The app checks that your account owns Minecraft: Java Edition. Without it, nothing is downloaded.</li>
+      <li>Your console downloads the game's files from Mojang's servers.</li>
+    </ol>
+    <p>Sign-in is written but not available yet: it needs Mojang's approval first.</p>
+  </div>
+</section>
+<section>
+  <h2>Your account</h2>
+  <div>
+    <ul>
+      <li>The app never sees your password.</li>
+      <li>Your sign-in is stored on your console and sent only to Microsoft, Xbox Live and Minecraft's services. Servers you join see your player name and ID, not your sign-in.</li>
+      <li>This project has no server of its own. Horizon's extras, such as cosmetics, can send player IDs to Horizon's service.</li>
+      <li>Other homebrew, and anyone with access to your console's files, could read the stored sign-in. You can remove the app's access in your Microsoft account.</li>
+    </ul>
+  </div>
+</section>
+<section>
+  <h2>What works today</h2>
+  <div>
+    <table>
+      <tr><td>Menus, worlds, breaking blocks, inventory</td><td>Works</td></tr>
+      <tr><td>Graphics, sound and DualShock 4</td><td>Works</td></tr>
+      <tr><td>Setting up the game files on the console</td><td>Works in a test</td></tr>
+      <tr><td>Microsoft sign-in</td><td>Needs approval</td></tr>
+      <tr><td>Launcher, mod browser, content from Fabric mods</td><td>Planned</td></tr>
+    </table>
+  </div>
+</section>
+</main>
+<footer class="wrap">
+  <p><strong>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</strong></p>
+  <p>Not made or endorsed by the Horizon Team or Sony Interactive Entertainment either. "PS4" and "PlayStation" are trademarks of Sony Interactive Entertainment. Minecraft is a trademark of Mojang Synergies AB.</p>
+  <p>Questions or problems: <a href="https://github.com/Comma-off/Horizon-on-PS4/issues">GitHub issues</a>.</p>
+</footer>
+</body>
+</html>
