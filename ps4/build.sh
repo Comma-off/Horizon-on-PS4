@@ -113,8 +113,9 @@ elif [ "$APP" = smoke ]; then
     --target-dir "$ROOT/.local/ps4-smoke-target"
 else
   NAME=horizon-client TITLE_ID=HRZN26300 TITLE="Horizon"
-  # PS4 Pro support: without it a Pro runs the game at the base PS4's speed.
-  ATTRIBUTE=8388608
+  # PS4 Pro support: without it a Pro runs the game at the base PS4's speed. And the console's own
+  # confirm button in the system's dialogs: without it Cross cancels its keyboard.
+  ATTRIBUTE=$((0x800000 | 0x20))
   cd "$ROOT"
   ELF="$ROOT/.local/ps4-target/x86_64-orbis-freebsd/$PROFILE/horizon-ps4-app"
   relink "$ELF" crates/horizon-ps4-app/src/main.rs
