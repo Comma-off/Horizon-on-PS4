@@ -9,8 +9,9 @@ const OPACITY: f32 = 0.93;
 const PADDING: i32 = 6;
 /// `Font.lineHeight`.
 const LINE: i32 = 9;
-/// From the bottom of the screen to the popup: clear of the hearts and the armour.
-const ABOVE_HOTBAR: i32 = 80;
+/// From the bottom of the screen to the popup, whose frame is 2 more: right over the armour, which
+/// starts at 49. The Java mod has 80.
+const ABOVE_HOTBAR: i32 = 52;
 const SHULKER_ROWS: usize = 10;
 
 const AQUA: u32 = 0x55FFFF;

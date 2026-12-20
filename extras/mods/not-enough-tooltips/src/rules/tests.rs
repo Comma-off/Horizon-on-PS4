@@ -110,9 +110,9 @@ fn another_order_of_enchantments_is_the_same_item() {
 #[test]
 fn it_stands_over_the_hotbar_and_fades() {
     // 100 wide and three lines on a 480x270 screen.
-    assert_eq!(place([480, 270], 100, 3), [184, 151, 112, 39]);
-    assert_eq!(place([480, 100], 100, 3)[1], 5, "never off the top");
-    assert_eq!(line_at([184, 151, 112, 39], 2), [190, 175]);
+    assert_eq!(place([480, 270], 100, 3), [184, 179, 112, 39]);
+    assert_eq!(place([480, 90], 100, 3)[1], 5, "never off the top");
+    assert_eq!(line_at([184, 179, 112, 39], 2), [190, 203]);
     // 255 * 0.93 is 237.15.
     assert_eq!([alpha(60), alpha(30), alpha(0)], [237 << 24, 118 << 24, 0]);
 }
