@@ -136,7 +136,9 @@ fn read_inner(path: &Path, strict: bool) -> Result<(JarInfo, Option<JarLoader>),
         let info = if !tomls.is_empty() {
             metadata(&tomls)?
         } else if let Some(t) = text(&mut zip, "fabric.mod.json")? {
-            fabric(&t)?
+            // Fabric Loader accepts raw line breaks and tabs in strings; JSON doesn't. Between
+            // tokens a space means the same.
+            fabric(&t.replace(|c: char| c.is_ascii_control(), " "))?
         } else if let Some(t) = text(&mut zip, "mcmod.info")? {
             mcmod_info(&t)?
         } else {
@@ -928,6 +930,19 @@ another line"}]"#,
 
             assert!(error.starts_with("mcmod.info:"), "{error}");
         }
+    }
+
+    #[test]
+    fn a_fabric_description_may_break_its_lines() {
+        let jar = synthetic_jar(
+            "fabric-description",
+            &[(
+                "fabric.mod.json",
+                "{\n\"id\":\"nether\",\"version\":\"1\",\n\"name\":\"First\n\tSecond\"}",
+            )],
+        );
+
+        assert_eq!(read(&jar.0).unwrap().mod_id, "nether");
     }
 
     #[test]

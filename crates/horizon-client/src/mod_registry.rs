@@ -259,21 +259,109 @@ pub fn install(
     })
 }
 
-/// Removes the content mod `id` [`install`] or the launcher put in `home` from the registry, and its
-/// entry. Turning it off is the caller's, as turning it on is.
-pub fn remove(home: &Path, id: &str) -> Result<(), String> {
+/// Puts `staged`, a content mod's `.hmod` made from another source's mod, into `home`, with
+/// `entry` (its `source` and `project` as in `mod-browser.json`) as its record. Refused when an
+/// installed mod has its id or owns one of its namespaces: the game would refuse them together.
+/// Turning it on is the caller's.
+pub fn install_package(
+    home: &Path,
+    staged: &Path,
+    mut entry: serde_json::Value,
+) -> Result<(), String> {
+    let package = horizon_mod_package::Package::read(staged)?;
+    if package.manifest.native.is_some() || package.manifest.wasm.is_some() {
+        return Err("code mods are installed and updated in the launcher".into());
+    }
+    let _lock = horizon_mod_package::install_lock::lock_home(home)
+        .map_err(|e| format!("cannot lock mod browser in {}: {e}", home.display()))?;
+    let mut list = Installed::load(home)?;
+    let relative = format!("{}/{}.hmod", crate::mod_list::DIR, package.manifest.id);
+    let (source, project) = (entry["source"].clone(), entry["project"].clone());
+    let old = list.position_in(&source, &project).map(|i| list.entries[i]["file"].clone());
+    let old = old.as_ref().and_then(|f| f.as_str()).map(|file| home.join(file));
+    let dir = home.join(crate::mod_list::DIR);
+    for path in horizon_mod_package::manifest::find(&dir) {
+        if old.as_ref() == Some(&path) {
+            continue;
+        }
+        let Ok(other) = horizon_mod_package::Package::read(&path) else {
+            continue;
+        };
+        if package.manifest.owned_namespaces().any(|ns| other.manifest.owned_namespaces().any(|o| o == ns)) {
+            return Err(format!(
+                "{} can't be installed beside {}, which uses the same names. Remove that one first.",
+                package.manifest.name, other.manifest.name
+            ));
+        }
+    }
+    let target = home.join(&relative);
+    if target.exists() && old.as_ref() != Some(&target) {
+        return Err(format!("{relative} is already there: move it away first"));
+    }
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    fs::rename(staged, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+    // An update whose id changed: only a file this list put there.
+    if let Some(old) = old.filter(|old| *old != target && old.parent() == Some(&dir)) {
+        let _ = fs::remove_file(old);
+    }
+    entry["file"] = relative.into();
+    list.record(entry);
+    list.save(home)
+}
+
+/// What `home` has from `source` by project: the version players know it by, and its file.
+pub fn installed_from(
+    home: &Path,
+    source: &str,
+) -> Result<std::collections::HashMap<String, (String, String)>, String> {
+    let list = Installed::load(home)?;
+    let text = |e: &serde_json::Value, key: &str| e[key].as_str().map(str::to_owned);
+    Ok(list
+        .entries
+        .iter()
+        .filter(|e| e["source"] == source)
+        .filter_map(|e| Some((text(e, "project")?, (text(e, "number")?, text(e, "file")?))))
+        .collect())
+}
+
+/// Records `entry`, whose file the caller put in place, instead of its project's earlier one.
+pub fn record(home: &Path, entry: serde_json::Value) -> Result<(), String> {
+    edit(home, |list| list.record(entry))
+}
+
+/// Drops the record of `project` from `source`, whose file the caller removed.
+pub fn forget(home: &Path, source: &str, project: &str) -> Result<(), String> {
+    edit(home, |list| {
+        list.entries
+            .retain(|e| !(e["source"] == source && e["project"] == project));
+    })
+}
+
+fn edit(home: &Path, change: impl FnOnce(&mut Installed)) -> Result<(), String> {
+    let _lock = horizon_mod_package::install_lock::lock_home(home)
+        .map_err(|e| format!("cannot lock mod browser in {}: {e}", home.display()))?;
+    let mut list = Installed::load(home)?;
+    change(&mut list);
+    list.save(home)
+}
+
+/// Removes the content mod file installed in `home` from `source` as `project`, and its entry.
+/// Gives the mod's id: turning it off is the caller's, as turning it on is.
+pub fn remove(home: &Path, source: &str, project: &str) -> Result<String, String> {
     let _lock = horizon_mod_package::install_lock::lock_home(home)
         .map_err(|e| format!("cannot lock mod browser in {}: {e}", home.display()))?;
     let mut list = Installed::load(home)?;
     let i = list
-        .position(id)
-        .ok_or_else(|| format!("{id} wasn't installed from Horizon's registry"))?;
-    let relative = format!("{}/{id}.hmod", crate::mod_list::DIR);
-    // Only where `install` puts a content mod: the entry is a file anyone can edit.
-    if list.entries[i]["file"].as_str() != Some(relative.as_str()) {
-        return Err("code mods are installed and updated in the launcher".into());
-    }
-    let file = home.join(&relative);
+        .position_in(&source.into(), &project.into())
+        .ok_or_else(|| format!("{project} wasn't installed from this list"))?;
+    // Only where content mods go: the entry is a file anyone can edit.
+    let id = list.entries[i]["file"]
+        .as_str()
+        .and_then(|f| f.strip_prefix(crate::mod_list::DIR)?.strip_prefix('/')?.strip_suffix(".hmod"))
+        .filter(|id| horizon_mod_package::index::valid_id(id))
+        .ok_or("code mods are installed and updated in the launcher")?
+        .to_owned();
+    let file = home.join(format!("{}/{id}.hmod", crate::mod_list::DIR));
     match fs::remove_file(&file) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             return Err(format!("{}: {e}", file.display()));
@@ -281,7 +369,8 @@ pub fn remove(home: &Path, id: &str) -> Result<(), String> {
         _ => {}
     }
     list.entries.remove(i);
-    list.save(home)
+    list.save(home)?;
+    Ok(id)
 }
 
 /// Downloads `url` (at most `max` bytes): `https://` only, or a `file://` path
@@ -350,9 +439,17 @@ impl Installed {
 
     /// The registry's entry for project `id`.
     fn position(&self, id: &str) -> Option<usize> {
+        self.position_in(&"horizon".into(), &id.into())
+    }
+
+    fn position_in(
+        &self,
+        source: &serde_json::Value,
+        project: &serde_json::Value,
+    ) -> Option<usize> {
         self.entries
             .iter()
-            .position(|e| e["source"] == "horizon" && e["project"] == id)
+            .position(|e| e["source"] == *source && e["project"] == *project)
     }
 
     /// The title of another entry that owns `file`.
@@ -364,9 +461,9 @@ impl Installed {
     }
 
     fn record(&mut self, entry: serde_json::Value) {
-        let id = entry["project"].clone();
+        let (source, id) = (entry["source"].clone(), entry["project"].clone());
         self.entries
-            .retain(|e| !(e["source"] == "horizon" && e["project"] == id));
+            .retain(|e| !(e["source"] == source && e["project"] == id));
         self.entries.push(entry);
     }
 

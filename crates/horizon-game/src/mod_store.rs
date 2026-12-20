@@ -6,8 +6,11 @@
 //! ([`Remote`]) and kept by the file's SHA-256. Nothing is trusted for it: an install checks the
 //! whole file against the verified index.
 
+pub mod modrinth;
+
 use horizon_client::mod_registry;
 use horizon_mod_package::index::{Index, Version};
+use horizon_ps4::home::mods;
 use horizon_ps4::home::store::{Offer, Store, size};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -46,13 +49,7 @@ impl ModStore {
         Self {
             home: home.into(),
             refresh,
-            agent: ureq::AgentBuilder::new()
-                .timeout_connect(Duration::from_secs(15))
-                .timeout_read(Duration::from_secs(30))
-                .max_idle_connections_per_host(JOBS)
-                .https_only(true)
-                .user_agent(concat!("horizon-on-ps4/", env!("CARGO_PKG_VERSION")))
-                .build(),
+            agent: agent(),
             offers: Mutex::default(),
         }
     }
@@ -127,32 +124,40 @@ impl ModStore {
                 .collect()),
         }
     }
+}
 
-    fn fetch(
-        &self,
-        url: &str,
-        max: u64,
-        cancel: &AtomicBool,
-        progress: &dyn Fn(u64),
-    ) -> Result<Vec<u8>, String> {
-        if url.starts_with("file://") {
-            return mod_registry::download(url, max);
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(30))
+        .max_idle_connections_per_host(JOBS)
+        .https_only(true)
+        .user_agent(concat!("horizon-on-ps4/", env!("CARGO_PKG_VERSION")))
+        .build()
+}
+
+/// At most `max` bytes and one more of `url`, so its reader can tell one too long.
+fn fetch(
+    agent: &ureq::Agent,
+    url: &str,
+    max: u64,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(u64),
+) -> Result<Vec<u8>, String> {
+    let response = agent.get(url).call().map_err(|e| no_answer(&e))?;
+    let mut body = response.into_reader().take(max + 1);
+    let (mut bytes, mut buffer) = (Vec::new(), vec![0; 64 << 10]);
+    loop {
+        if cancel.load(Relaxed) {
+            return Err(CANCELLED.into());
         }
-        let response = self.agent.get(url).call().map_err(|e| no_answer(&e))?;
-        let mut body = response.into_reader().take(max + 1);
-        let (mut bytes, mut buffer) = (Vec::new(), vec![0; 64 << 10]);
-        loop {
-            if cancel.load(Relaxed) {
-                return Err(CANCELLED.into());
-            }
-            match body.read(&mut buffer) {
-                Ok(0) => return Ok(bytes),
-                Ok(n) => bytes.extend_from_slice(&buffer[..n]),
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => return Err("The connection was lost.".into()),
-            }
-            progress(bytes.len() as u64);
+        match body.read(&mut buffer) {
+            Ok(0) => return Ok(bytes),
+            Ok(n) => bytes.extend_from_slice(&buffer[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return Err("The connection was lost.".into()),
         }
+        progress(bytes.len() as u64);
     }
 }
 
@@ -221,17 +226,22 @@ impl Store for ModStore {
         for id in &ids {
             let name = index.project(id).map_or(id.as_str(), |p| p.name.as_str());
             let get = |url: &str, max: u64| {
-                self.fetch(url, max, cancel, &|have| {
+                if url.starts_with("file://") {
+                    return mod_registry::download(url, max);
+                }
+                fetch(&self.agent, url, max, cancel, &|have| {
                     progress(format!("Downloading {name}: {} of {}", size(have), size(max)));
                 })
             };
             mod_registry::install(&index, &self.home, id, &get)?;
+            mods::switch(&self.home, id, true)?;
         }
         Ok(ids)
     }
 
     fn remove(&self, id: &str) -> Result<(), String> {
-        mod_registry::remove(&self.home, id)
+        let mod_id = mod_registry::remove(&self.home, "horizon", id)?;
+        mods::switch(&self.home, &mod_id, false)
     }
 }
 

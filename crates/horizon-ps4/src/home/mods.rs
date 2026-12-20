@@ -5,10 +5,14 @@ use horizon_mod_package::mod_list::{DIR, FILE, ModList};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// A `.hmod` file or folder in the game's mods folder.
+/// The data packs the game copies into each new world, and where the ones switched off wait.
+pub const PACKS: &str = "new-world-datapacks";
+const PACKS_OFF: &str = "new-world-datapacks-off";
+
+/// A `.hmod` file or folder in the game's mods folder, or a data pack for new worlds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mod {
-    /// None for a file that can't be read.
+    /// What [`switch`] takes: a mod's ID, or a pack's file. None for a file that can't be read.
     pub id: Option<String>,
     pub name: String,
     pub detail: String,
@@ -37,10 +41,37 @@ pub fn installed(dir: &Path) -> Vec<Mod> {
             on: false,
         },
     };
-    manifest::find(&dir.join(DIR)).into_iter().map(read).collect()
+    let mut mods: Vec<Mod> = manifest::find(&dir.join(DIR)).into_iter().map(read).collect();
+    for (folder, on) in [(PACKS, true), (PACKS_OFF, false)] {
+        let files = fs::read_dir(dir.join(folder)).into_iter().flatten().flatten();
+        let names = files.filter_map(|file| file.file_name().into_string().ok());
+        mods.extend(names.filter_map(|file| {
+            Some(Mod {
+                name: file.strip_suffix(".zip")?.into(),
+                id: Some(format!("{PACKS}/{file}")),
+                detail: "Goes into worlds you create while it's on, and stays in them".into(),
+                on,
+            })
+        }));
+    }
+    mods.sort_by_key(|m| m.name.to_lowercase());
+    mods
+}
+
+/// Where the pack `id` ([`PACKS`]`/<file>`) is now, on or off.
+pub fn pack_file(dir: &Path, id: &str) -> Option<PathBuf> {
+    let file = id.strip_prefix(PACKS)?.strip_prefix('/').filter(|f| !f.contains(['/', '\\']))?;
+    [PACKS, PACKS_OFF].map(|folder| dir.join(folder).join(file)).into_iter().find(|p| p.is_file())
 }
 
 pub fn switch(dir: &Path, id: &str, on: bool) -> Result<(), String> {
+    if let Some(from) = pack_file(dir, id) {
+        let folder = dir.join(if on { PACKS } else { PACKS_OFF });
+        let to = folder.join(from.file_name().unwrap_or_default());
+        return fs::create_dir_all(&folder)
+            .and_then(|()| fs::rename(&from, &to))
+            .map_err(|e| format!("{}: {e}", to.display()));
+    }
     let mut list = ModList::load(dir);
     if on {
         list.enabled.insert(id.to_owned());

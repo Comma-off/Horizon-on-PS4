@@ -30,7 +30,7 @@ Tested on a PS4 Pro with firmware 13.52 and GoldHEN. No other console or firmwar
 | On-screen keyboard | Partly written |
 | Home screen | Works |
 | Downloading Horizon's mods | Works for mods without code |
-| Content from Fabric mods | Planned, see [Mods](#mods) |
+| Content from Fabric mods | 29 mods in a test on a PC, not yet tried on a console, see [Mods](#mods) |
 
 ## What you will need
 
@@ -52,9 +52,14 @@ The home screen's Mods page lists Horizon's own mods and downloads them. The lis
 file is checked against it. Only mods without code of their own are offered, such as new blocks, items and
 structures: the others have to be built on a computer, or haven't been tried on a PS4 yet.
 
-Horizon does not run Java, so Fabric mods will not run as they are. Horizon can convert what a mod carries as
-data, such as blocks, items, recipes and textures. The plan is to bring that to the console: mods that mostly add
-content can work fully or partly, while performance mods, libraries and mods made mostly of code will not.
+Horizon does not run Java, so Fabric mods will not run as they are. It can convert what a mod carries as data, such
+as world generation, blocks, items, recipes and textures. The Mods page does that for Fabric mods from
+[Modrinth](https://modrinth.com): your console downloads the author's own file and converts it, or uses it as a data
+pack for new worlds when it reshapes the game's own landscapes. This project doesn't hand out anyone's mod. Performance mods, libraries and mods made mostly of code can't work this way.
+
+Because some converted mods stop the game from starting, the page only offers
+[those that were tried](crates/horizon-game/src/mod_store/modrinth.json) in a world on a PC, in exactly that version:
+29 for now, mostly structures and landscapes. `tools/modrinth_mods.py` tries more.
 
 ## Building
 

@@ -9,7 +9,7 @@ use crate::setup::first_start::Key;
 use canvas::{Canvas, Colour, Face, HEIGHT, WIDTH};
 use mods::Mod;
 use std::path::{Path, PathBuf};
-use store::Offer;
+use store::{Offer, SOURCES};
 
 const DEEP: Colour = 0x07302f;
 const TILE: Colour = 0x0b5c5a;
@@ -43,7 +43,7 @@ pub enum Page {
 pub enum Event {
     Stay,
     Play,
-    /// The list of mods to download is wanted: [`Home::offered`] takes it.
+    /// The list of mods of [`Home::source`] is wanted: [`Home::offered`] takes it.
     Browse,
     /// [`Home::chosen`] is to be installed or updated.
     Install,
@@ -60,6 +60,8 @@ pub struct Home {
     row: usize,
     mods: Vec<Mod>,
     offers: Vec<Offer>,
+    /// Which of [`SOURCES`] they are from.
+    pub source: usize,
     /// The one of them looked at.
     offer: usize,
     account: Option<String>,
@@ -79,6 +81,7 @@ impl Home {
             row: 0,
             mods: mods::installed(dir),
             offers: Vec::new(),
+            source: 0,
             offer: 0,
             account,
             can_sign_in,
@@ -107,23 +110,21 @@ impl Home {
 
     /// The chosen mod was installed with these IDs, or wasn't.
     pub fn was_installed(&mut self, ids: Result<Vec<String>, String>) {
-        let on = ids.and_then(|ids| {
-            for offer in self.offers.iter_mut().filter(|o| ids.contains(&o.id)) {
-                offer.installed = Some(offer.version.clone());
-            }
-            ids.iter().try_for_each(|id| mods::switch(&self.dir, id, true))
+        let ids = ids.unwrap_or_else(|e| {
+            self.problem = Some(e);
+            Vec::new()
         });
-        self.problem = on.err();
+        for offer in self.offers.iter_mut().filter(|o| ids.contains(&o.id)) {
+            offer.installed = Some(offer.version.clone());
+        }
         self.mods = mods::installed(&self.dir);
     }
 
     pub fn was_removed(&mut self, result: Result<(), String>) {
-        let off = result.and_then(|()| {
-            let offer = self.offers.get_mut(self.offer).ok_or("No mod is chosen.")?;
-            offer.installed = None;
-            mods::switch(&self.dir, &offer.id, false)
-        });
-        self.problem = off.err();
+        match result {
+            Ok(()) => self.offers[self.offer].installed = None,
+            Err(e) => self.problem = Some(e),
+        }
         self.row = 0;
         self.mods = mods::installed(&self.dir);
     }
@@ -141,8 +142,8 @@ impl Home {
     fn rows(&self) -> usize {
         match self.page {
             Page::Home => MENU.len(),
-            // The first row leads to the downloads.
-            Page::Mods => self.mods.len() + 1,
+            // The first rows lead to the downloads.
+            Page::Mods => self.mods.len() + SOURCES.len(),
             Page::Browse => self.offers.len(),
             Page::Offer => self.actions().len(),
             Page::Account => usize::from(self.account.is_some() || self.can_sign_in),
@@ -157,7 +158,7 @@ impl Home {
             Key::Back if self.page == Page::Offer => {
                 (self.page, self.row) = (Page::Browse, self.offer);
             }
-            Key::Back if self.page == Page::Browse => (self.page, self.row) = (Page::Mods, 0),
+            Key::Back if self.page == Page::Browse => (self.page, self.row) = (Page::Mods, self.source),
             Key::Back if self.page != Page::Home => {
                 self.row = if self.page == Page::Mods { 1 } else { 2 };
                 self.page = Page::Home;
@@ -176,7 +177,10 @@ impl Home {
                 self.page = [Page::Mods, Page::Account][row - 1];
                 self.row = 0;
             }
-            (Page::Mods, 0) => return Event::Browse,
+            (Page::Mods, row) if row < SOURCES.len() => {
+                self.source = row;
+                return Event::Browse;
+            }
             (Page::Browse, row) => {
                 if row < self.offers.len() {
                     self.offer = row;
@@ -185,7 +189,7 @@ impl Home {
             }
             (Page::Offer, row) => return self.actions().get(row).map_or(Event::Stay, |a| a.1),
             (Page::Mods, row) => {
-                if let Some(Mod { id: Some(id), on, .. }) = self.mods.get_mut(row - 1) {
+                if let Some(Mod { id: Some(id), on, .. }) = self.mods.get_mut(row - SOURCES.len()) {
                     match mods::switch(&self.dir, id, !*on) {
                         Ok(()) => *on = !*on,
                         Err(e) => self.problem = Some(e),
@@ -242,15 +246,15 @@ impl Home {
         // The selected row stays in view.
         let first = self.row.saturating_sub(ROWS - 1);
         let place = |i: usize| 230.0 + (i - first) as f32 * 112.0;
-        if first == 0 {
-            row(c, place(0), WIDE, self.row == 0, "Get more mods", "");
-            detail(c, place(0), "Browse the mods made for Horizon and download them");
+        for (i, (name, about)) in SOURCES.iter().enumerate().skip(first) {
+            row(c, place(i), WIDE, i == self.row, name, "");
+            detail(c, place(i), about);
         }
         if self.mods.is_empty() {
-            paragraph(c, 420.0, "No mods are installed yet.");
+            paragraph(c, place(SOURCES.len()) + 70.0, "No mods are installed yet.");
         }
         for (i, m) in self.mods.iter().enumerate() {
-            let i = i + 1;
+            let i = i + SOURCES.len();
             if i < first || i >= first + ROWS {
                 continue;
             }
@@ -262,7 +266,7 @@ impl Home {
             row(c, place(i), WIDE, i == self.row, &m.name, state);
             detail(c, place(i), &m.detail);
         }
-        let action = match self.row.checked_sub(1).and_then(|i| self.mods.get(i)) {
+        let action = match self.row.checked_sub(SOURCES.len()).and_then(|i| self.mods.get(i)) {
             None => Some("Select"),
             Some(Mod { id: None, .. }) => None,
             Some(Mod { on: true, .. }) => Some("Turn off"),
@@ -272,7 +276,7 @@ impl Home {
     }
 
     fn draw_offers(&self, c: &mut Canvas) {
-        title(c, "Get more mods");
+        title(c, SOURCES[self.source].0);
         let count = format!("{} mods", self.offers.len());
         let width = c.text_width(Face::Regular, 34.0, &count);
         c.text(Face::Regular, 34.0, LEFT + WIDE - 32.0 - width, 172.0, SOFT, &count);

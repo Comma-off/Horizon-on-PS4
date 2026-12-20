@@ -433,13 +433,43 @@ fn a_removed_mod_takes_its_file_and_only_its_entry() {
     fs::write(home.join(MANIFEST), theirs.to_string()).unwrap();
     install(&index, &home, "ruby", &serve(bytes)).unwrap();
 
-    remove(&home, "ruby").unwrap();
+    assert_eq!(remove(&home, "horizon", "ruby").unwrap(), "ruby");
     assert!(!home.join("horizon-mods/ruby.hmod").exists());
     assert_eq!(listings(&index, &home)[0].installed, None);
-    assert!(remove(&home, "ruby").is_err(), "already gone");
-    assert!(remove(&home, "zoom").is_err(), "a code mod");
+    assert!(remove(&home, "horizon", "ruby").is_err(), "already gone");
+    assert!(remove(&home, "horizon", "zoom").is_err(), "a code mod");
     let left: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(home.join(MANIFEST)).unwrap()).unwrap();
     assert_eq!(left, theirs);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn a_converted_mod_is_kept_apart_from_the_registrys() {
+    let home = scratch("package");
+    let staged = |id: &str, owns: &str| {
+        let manifest = format!(
+            "id = \"{id}\"\nname = \"{id}\"\nversion = \"1\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\nnamespaces = [\"{owns}\"]\n"
+        );
+        let path = home.join("staged");
+        fs::write(&path, horizon_mod_package::Package::write_files(&manifest, &[]).unwrap()).unwrap();
+        path
+    };
+    let entry = |number: &str| serde_json::json!({ "source": "modrinth", "project": "AbC", "number": number });
+    install_package(&home, &staged("towns", "villages"), entry("1")).unwrap();
+    let (number, file) = installed_from(&home, "modrinth").unwrap()["AbC"].clone();
+    assert_eq!((number.as_str(), file.as_str()), ("1", "horizon-mods/towns.hmod"));
+    assert!(installed_from(&home, "horizon").unwrap().is_empty());
+
+    let other = serde_json::json!({ "source": "modrinth", "project": "XyZ", "number": "1" });
+    let refused = install_package(&home, &staged("cities", "villages"), other.clone()).unwrap_err();
+    assert!(refused.contains("towns"), "{refused}");
+    assert!(!home.join("horizon-mods/cities.hmod").exists());
+
+    // An update may come under another id.
+    install_package(&home, &staged("towns_two", "villages"), entry("2")).unwrap();
+    assert!(!home.join("horizon-mods/towns.hmod").exists());
+    assert_eq!(remove(&home, "modrinth", "AbC").unwrap(), "towns_two");
+    install_package(&home, &staged("cities", "villages"), other).unwrap();
     fs::remove_dir_all(&home).unwrap();
 }

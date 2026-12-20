@@ -70,12 +70,14 @@ pub fn main() {
 #[cfg(all(feature = "ps4", target_vendor = "sony"))]
 pub fn main_ps4(refresh: mod_store::Refresh) {
     horizon_ps4::init();
-    let store = mod_store::ModStore::new(&horizon_ps4::data_dir(), refresh);
-    match horizon_ps4::first_start(&store) {
+    let home = horizon_ps4::data_dir();
+    let horizon = mod_store::ModStore::new(&home, refresh);
+    let modrinth = mod_store::modrinth::Modrinth::new(&home);
+    match horizon_ps4::first_start([&horizon, &modrinth]) {
         Some(args) => horizon_client::entry::set_default_args(args),
         None => horizon_ps4::exit_cleanly(0),
     }
-    drop(store);
+    drop((horizon, modrinth));
     main();
     // Returning from `main` counts as a crash on the console.
     horizon_ps4::exit_cleanly(0);

@@ -34,7 +34,7 @@ capabilities = ["registries"]
 
     let mut home = Home::new(&dir, None, false);
     // The damaged one is first, and can't be turned on.
-    assert_eq!(press(&mut home, &[Down, Confirm, Down, Confirm, Down, Confirm]), Event::Stay);
+    assert_eq!(press(&mut home, &[Down, Confirm, Down, Down, Confirm, Down, Confirm]), Event::Stay);
     let list = lines(&dir.join("horizon-mods.txt"));
     assert_eq!(list, ["mod.other:true", "mod.ruby:true", "key.other.go:key.keyboard.g"]);
     assert!(Home::new(&dir, None, false).mods[1].on);
@@ -76,7 +76,8 @@ fn a_mod_is_installed_updated_and_removed_from_its_page() {
         ..Offer::default()
     };
     let mut home = Home::new(&dir, None, false);
-    assert_eq!(press(&mut home, &[Down, Confirm, Confirm]), Event::Browse);
+    assert_eq!(press(&mut home, &[Down, Confirm, Down, Confirm]), Event::Browse);
+    assert_eq!(home.source, 1);
     home.offered(Err("No connection".into()));
     assert_eq!(home.page, Page::Mods, "nothing to show");
     home.offered(Ok(vec![offer("ores", None), offer("star", None), offer("old", Some("1.0"))]));
@@ -86,11 +87,8 @@ fn a_mod_is_installed_updated_and_removed_from_its_page() {
     assert_eq!(home.chosen().unwrap().id, "star");
     assert_eq!(home.press(Confirm), Event::Install);
     home.was_installed(Ok(vec!["ores".into(), "star".into()]));
-    let list = fs::read_to_string(dir.join("horizon-mods.txt")).unwrap();
-    assert!(list.contains("mod.ores:true") && list.contains("mod.star:true"), "{list}");
     assert_eq!(home.press(Confirm), Event::Remove);
     home.was_removed(Ok(()));
-    assert!(!fs::read_to_string(dir.join("horizon-mods.txt")).unwrap().contains("mod.star:true"));
     assert_eq!(home.press(Confirm), Event::Install, "it can be had again");
 
     // Back keeps the place in the list.
@@ -110,4 +108,26 @@ fn a_description_reads_as_plain_text() {
     let want = ["Ores", "Ten metals, see the page. And more.", "• tin", "• lead", "[open"];
     assert_eq!(store::plain(text), want);
     assert_eq!([store::size(1), store::size(84_200), store::size(4_580_000)], ["1 KB", "85 KB", "4.6 MB"]);
+}
+
+#[test]
+fn a_data_pack_is_switched_by_moving_it() {
+    let dir = std::env::temp_dir().join(format!("horizon-ps4-packs-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join(mods::PACKS)).unwrap();
+    let file = dir.join(mods::PACKS).join("Terralith.zip");
+    fs::write(&file, "pack").unwrap();
+    let only = || {
+        let [pack] = mods::installed(&dir).try_into().unwrap();
+        pack
+    };
+    let pack: mods::Mod = only();
+    assert_eq!((pack.name.as_str(), pack.on), ("Terralith", true));
+    let id = pack.id.unwrap();
+    mods::switch(&dir, &id, false).unwrap();
+    assert!(!file.exists() && !only().on);
+    assert!(mods::pack_file(&dir, &id).is_some());
+    mods::switch(&dir, &id, true).unwrap();
+    assert!(file.exists() && only().on);
+    fs::remove_dir_all(&dir).unwrap();
 }

@@ -26,6 +26,12 @@ impl Offer {
     }
 }
 
+/// Where mods come from, in the order of the Mods page.
+pub const SOURCES: [(&str, &str); 2] = [
+    ("Get Horizon mods", "Made for Horizon: new blocks, items and structures"),
+    ("Get Fabric mods", "From Modrinth: new structures, landscapes and blocks"),
+];
+
 pub trait Store {
     /// The mods, most downloaded first. `progress` gets what is being done.
     fn list(
@@ -34,7 +40,7 @@ pub trait Store {
         progress: &(dyn Fn(String) + Sync),
     ) -> Result<Vec<Offer>, String>;
 
-    /// Installs or updates a mod and what it needs, and gives the IDs of what is installed now.
+    /// Installs or updates a mod and what it needs, turns them on, and gives their IDs.
     fn install(
         &self,
         id: &str,
@@ -42,6 +48,7 @@ pub trait Store {
         progress: &(dyn Fn(String) + Sync),
     ) -> Result<Vec<String>, String>;
 
+    /// Removes a mod and turns it off.
     fn remove(&self, id: &str) -> Result<(), String>;
 }
 

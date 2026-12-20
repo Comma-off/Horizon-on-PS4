@@ -1,8 +1,8 @@
 //! The home screen's mod downloads against the real servers, without a console:
-//! `mods_live <scratch game folder> <output folder> <mod ID>...` lists the mods, installs those
-//! given, and draws the pages as PNGs.
+//! `mods_live <scratch game folder> <output folder> horizon|modrinth <mod ID>...` lists the mods,
+//! installs those given (removes one given as `-<mod ID>`), and draws the pages as PNGs.
 
-use horizon_game::mod_store::ModStore;
+use horizon_game::mod_store::{ModStore, modrinth::Modrinth};
 use horizon_ps4::home::{Home, canvas, store::Store};
 use horizon_ps4::setup::first_start::Key::{Confirm, Down};
 use std::path::{Path, PathBuf};
@@ -12,7 +12,11 @@ fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     let game = PathBuf::from(args.next().ok_or("game folder")?);
     let out = PathBuf::from(args.next().ok_or("output folder")?);
-    let store = ModStore::new(&game, horizon_ps4_app::refresh);
+    let source = usize::from(args.next().ok_or("horizon or modrinth")? == "modrinth");
+    let store: &dyn Store = match source {
+        0 => &ModStore::new(&game, horizon_ps4_app::refresh),
+        _ => &Modrinth::new(&game),
+    };
     let (cancel, started) = (AtomicBool::new(false), std::time::Instant::now());
     let offers = store.list(&cancel, &|_| {})?;
     println!("{} mods in {:.1} s", offers.len(), started.elapsed().as_secs_f32());
@@ -24,9 +28,17 @@ fn main() -> Result<(), String> {
     for key in [Down, Confirm] {
         home.press(key);
     }
+    for _ in 0..source {
+        home.press(Down);
+    }
+    home.press(Confirm);
     home.offered(Ok(offers.clone()));
     draw(&home, &mut c, &out.join("browse.png"));
     for id in args {
+        if let Some(id) = id.strip_prefix('-') {
+            println!("{id} removed: {:?}", store.remove(id));
+            continue;
+        }
         let at = offers.iter().position(|o| o.id == id).ok_or(format!("{id} isn't offered"))?;
         home.offered(store.list(&cancel, &|_| {}));
         for _ in 0..at {
@@ -34,7 +46,9 @@ fn main() -> Result<(), String> {
         }
         home.press(Confirm);
         draw(&home, &mut c, &out.join(format!("{id}.png")));
+        let started = std::time::Instant::now();
         let done = store.install(&id, &cancel, &|_| {});
+        println!("{:.1} s", started.elapsed().as_secs_f32());
         println!("{id}: {done:?}");
         home.was_installed(done);
         draw(&home, &mut c, &out.join(format!("{id}-installed.png")));

@@ -1270,6 +1270,31 @@ pub fn folder_id(mod_id: &str) -> Option<String> {
     ok.then(|| mod_id.replace('-', "_"))
 }
 
+/// `version` as the game reads mod versions. Java loaders take any text: one the game refuses
+/// becomes its first number, with the text itself after the `+`.
+fn game_version(version: &str) -> String {
+    if horizon_mod_package::dependencies::parse_version(version).is_ok() {
+        return version.to_owned();
+    }
+    let number = version
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .find(|run| run.starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or_default();
+    let mut parts = number.split('.').map(|part| part.parse().unwrap_or(0_u64));
+    let mut part = || parts.next().unwrap_or(0);
+    let text: String = version
+        .chars()
+        .map(|c| match c {
+            '.' | '0'..='9' | 'a'..='z' | 'A'..='Z' => c,
+            _ => '-',
+        })
+        .collect();
+    // No empty part between two dots.
+    let text: Vec<&str> = text.split('.').filter(|part| !part.is_empty()).collect();
+    let plus = if text.is_empty() { "" } else { "+" };
+    format!("{}.{}.{}{plus}{}", part(), part(), part(), text.join("."))
+}
+
 /// Carries `jar` over into `out/carry/`. With the oracle's `facts`, blocks
 /// and items are the ones the mod registers, with the templates and numbers
 /// the facts give; `allowed` says which vanilla blocks the game has;
@@ -2016,7 +2041,7 @@ pub fn carry(
         "# Carried over from {jar} by horizon-port-pack, for local use only.\n# Licence: {license}\nid = {}\nname = {}\nversion = {}\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n",
         q(&folder),
         q(name),
-        q(&info.version),
+        q(&game_version(&info.version)),
         // In a `#` comment: a line break from the jar would end it and write keys of its own.
         jar = jar
             .file_name()
@@ -2626,6 +2651,24 @@ mod tests {
                 .contains_key("data/example/neoforge/biome_modifier/cold_dungeon.json")
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn any_version_becomes_one_the_game_reads() {
+        for (jar, game) in [
+            ("1.0", "1.0"),
+            ("2.1.0-beta+26.3", "2.1.0-beta+26.3"),
+            ("26.3.0.0.21", "26.3.0+26.3.0.0.21"),
+            ("fabric-26.3-1.2.3", "26.3.0+fabric-26.3-1.2.3"),
+            ("26.09.15-26.3", "26.9.15+26.09.15-26.3"),
+            ("4.2.2a", "4.2.2+4.2.2a"),
+            ("v7 (new)", "7.0.0+v7--new-"),
+            ("unspecified", "0.0.0+unspecified"),
+            ("", "0.0.0"),
+        ] {
+            assert_eq!(game_version(jar), game);
+            horizon_mod_package::dependencies::parse_version(game).unwrap();
+        }
     }
 
     fn carry_alone(jar: &Path, out: &Path) -> Result<Report, String> {

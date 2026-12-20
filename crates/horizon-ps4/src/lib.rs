@@ -473,7 +473,9 @@ fn with_progress<T: Send>(
 /// Gets the game files if they are missing, shows the home screen, and gives the arguments the
 /// game starts with on Play. `None`: the player closed it.
 #[cfg(target_vendor = "sony")]
-pub fn first_start(store: &(dyn home::store::Store + Sync)) -> Option<Vec<std::ffi::OsString>> {
+pub fn first_start(
+    stores: [&(dyn home::store::Store + Sync); home::store::SOURCES.len()],
+) -> Option<Vec<std::ffi::OsString>> {
     use setup::first_start::{Outcome, Setup, Ui};
     let base = data_dir();
     let marked = |dir: &Path| dir.join("horizon-resources.json").is_file();
@@ -517,14 +519,15 @@ pub fn first_start(store: &(dyn home::store::Store + Sync)) -> Option<Vec<std::f
             }
             home::Event::Browse => home.offered(with_progress(
                 &screen,
-                "Get more mods",
-                &|cancel, progress| store.list(cancel, progress),
+                home::store::SOURCES[home.source].0,
+                &|cancel, progress| stores[home.source].list(cancel, progress),
             )),
             home::Event::Install => {
                 let Some((id, name)) = home.chosen().map(|o| (o.id.clone(), o.name.clone())) else {
                     continue;
                 };
                 note(&format!("Mods: installing {id}"));
+                let store = stores[home.source];
                 let done = with_progress(&screen, &name, &|cancel, progress| {
                     store.install(&id, cancel, progress)
                 });
@@ -536,7 +539,7 @@ pub fn first_start(store: &(dyn home::store::Store + Sync)) -> Option<Vec<std::f
             home::Event::Remove => {
                 if let Some(id) = home.chosen().map(|o| o.id.clone()) {
                     note(&format!("Mods: removing {id}"));
-                    home.was_removed(store.remove(&id));
+                    home.was_removed(stores[home.source].remove(&id));
                 }
             }
             home::Event::SignIn => setup.sign_in_now(&screen),
