@@ -171,6 +171,12 @@ if [ "$PKG" = 1 ]; then
     else
       echo "ps4/build.sh: no $FACTS: this package can't install the game files" >&2
     fi
+    # The standard library that mods made of code share, beside the program, where the game looks.
+    if [ -f "$K/modules/horizon-wasm-std.wasm" ]; then
+      EXTRAS+=(--extra "$K/modules/horizon-wasm-std.wasm:horizon-wasm-std.wasm")
+    else
+      echo "ps4/build.sh: no $K/modules/horizon-wasm-std.wasm: this package can't run code mods" >&2
+    fi
   fi
   [ "$APP" = hello ] || EXTRAS+=(--extra "$ROOT/ps4/sce_sys/pic1.png:sce_sys/pic1.png")
   bash "$OUT/make-pkg.sh" --eboot "$OUT/$NAME-eboot.bin" --out-dir "$OUT" \

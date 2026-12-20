@@ -7,6 +7,7 @@
 //! whole file against the verified index.
 
 pub mod modrinth;
+pub mod shaders;
 
 use horizon_client::mod_registry;
 use horizon_mod_package::index::{Index, Version};

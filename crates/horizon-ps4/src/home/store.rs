@@ -26,10 +26,11 @@ impl Offer {
     }
 }
 
-/// Where mods come from, in the order of the Mods page.
-pub const SOURCES: [(&str, &str); 2] = [
+/// Where mods and shader packs come from, in the order of the Mods page.
+pub const SOURCES: [(&str, &str); 3] = [
     ("Get Horizon mods", "Made for Horizon: new blocks, items and structures"),
     ("Get Fabric mods", "From Modrinth: new structures, landscapes and blocks"),
+    ("Get shader packs", "From Modrinth: light, shadows and water. They make the game slower"),
 ];
 
 pub trait Store {

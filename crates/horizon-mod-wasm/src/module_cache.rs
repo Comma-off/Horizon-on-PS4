@@ -167,7 +167,7 @@ impl ModuleCache {
         bytes: &[u8],
     ) -> wasmtime::Result<(Module, Source)> {
         #[cfg(unix)]
-        let child = if cfg!(test) {
+        let child = if cfg!(test) || crate::runtime::interpreted() {
             None
         } else {
             Some((
@@ -279,7 +279,16 @@ impl ModuleCache {
                 // excludes concurrent writers. This is the handle we checked. Cache
                 // writers publish new files by rename, preserving live mappings.
                 // Wasmtime checks format and engine compatibility.
-                match unsafe { Module::deserialize_open_file(engine, file) } {
+                let module = if crate::runtime::interpreted() {
+                    // The PS4 maps no files.
+                    let mut bytes = Vec::new();
+                    io::Read::read_to_end(&mut { file }, &mut bytes)
+                        .map_err(wasmtime::Error::from)
+                        .and_then(|_| unsafe { Module::deserialize(engine, &bytes) })
+                } else {
+                    unsafe { Module::deserialize_open_file(engine, file) }
+                };
+                match module {
                     Ok(module) => return Some(module),
                     Err(why) => self.warn_once(path, &why),
                 }
@@ -529,7 +538,9 @@ fn prepare_folder(root: &Path) -> io::Result<()> {
                 (rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW).bits() as i32,
             )
             .open(root)?;
-        if folder.metadata()?.uid() != rustix::process::getuid().as_raw() {
+        if !cfg!(target_vendor = "sony")
+            && folder.metadata()?.uid() != rustix::process::getuid().as_raw()
+        {
             return Err(io::Error::other("new folder is not owned by this user"));
         }
         folder.set_permissions(fs::Permissions::from_mode(0o700))?;
@@ -573,7 +584,10 @@ fn trusted_entry(path: &Path) -> io::Result<File> {
 
 #[cfg(not(windows))]
 fn check_permissions(metadata: &fs::Metadata) -> io::Result<()> {
-    #[cfg(unix)]
+    // The PS4 has one user, and its files don't carry owners and permissions that mean anything.
+    #[cfg(target_vendor = "sony")]
+    let _ = metadata;
+    #[cfg(all(unix, not(target_vendor = "sony")))]
     {
         use std::os::unix::fs::MetadataExt;
         if metadata.uid() != rustix::process::getuid().as_raw() || metadata.mode() & 0o022 != 0 {

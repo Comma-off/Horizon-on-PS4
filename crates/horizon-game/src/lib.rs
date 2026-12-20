@@ -73,11 +73,12 @@ pub fn main_ps4(refresh: mod_store::Refresh) {
     let home = horizon_ps4::data_dir();
     let horizon = mod_store::ModStore::new(&home, refresh);
     let modrinth = mod_store::modrinth::Modrinth::new(&home);
-    match horizon_ps4::first_start([&horizon, &modrinth]) {
+    let shaders = mod_store::shaders::Shaders::new(&home);
+    match horizon_ps4::first_start([&horizon, &modrinth, &shaders]) {
         Some(args) => horizon_client::entry::set_default_args(args),
         None => horizon_ps4::exit_cleanly(0),
     }
-    drop((horizon, modrinth));
+    drop((horizon, modrinth, shaders));
     main();
     // Returning from `main` counts as a crash on the console.
     horizon_ps4::exit_cleanly(0);

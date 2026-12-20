@@ -34,7 +34,7 @@ capabilities = ["registries"]
 
     let mut home = Home::new(&dir, None, false);
     // The damaged one is first, and can't be turned on.
-    assert_eq!(press(&mut home, &[Down, Confirm, Down, Down, Confirm, Down, Confirm]), Event::Stay);
+    assert_eq!(press(&mut home, &[Down, Confirm, Down, Down, Down, Confirm, Down, Confirm]), Event::Stay);
     let list = lines(&dir.join("horizon-mods.txt"));
     assert_eq!(list, ["mod.other:true", "mod.ruby:true", "key.other.go:key.keyboard.g"]);
     assert!(Home::new(&dir, None, false).mods[1].on);

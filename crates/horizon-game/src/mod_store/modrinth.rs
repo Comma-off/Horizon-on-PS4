@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
-const SOURCE: &str = "modrinth";
+pub(super) const SOURCE: &str = "modrinth";
 const API: &str = "https://api.modrinth.com/v2";
 /// Where Modrinth keeps every file it lists.
 const FILES: &str = "https://cdn.modrinth.com/";
@@ -32,6 +32,7 @@ const WORK: &str = "mod-browser/converting";
 /// More than any listed mod's jar.
 const MAX_JAR: u64 = 128 << 20;
 const MAX_ANSWER: u64 = 16 << 20;
+const UNREADABLE: &str = "Modrinth's answer can't be read.";
 
 /// A mod of `modrinth.json`.
 #[derive(Clone, Debug, Deserialize)]
@@ -60,13 +61,13 @@ fn tried() -> Vec<Tried> {
 
 /// A file to download, as Modrinth lists it.
 #[derive(Clone, Debug, PartialEq)]
-struct Jar {
-    version: String,
-    number: String,
+pub(super) struct Jar {
+    pub version: String,
+    pub number: String,
     url: String,
-    size: u64,
-    sha512: String,
-    title: String,
+    pub size: u64,
+    pub sha512: String,
+    pub title: String,
 }
 
 pub struct Modrinth {
@@ -78,15 +79,6 @@ pub struct Modrinth {
 impl Modrinth {
     pub fn new(home: &Path) -> Self {
         Self { home: home.into(), agent: agent(), jars: Mutex::default() }
-    }
-
-    fn ask(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
-        let request = query
-            .iter()
-            .fold(self.agent.get(&format!("{API}{path}")), |r, (name, value)| r.query(name, value));
-        let response = request.call().map_err(|e| no_answer(&e))?;
-        let body = std::io::Read::take(response.into_reader(), MAX_ANSWER);
-        serde_json::from_reader(body).map_err(|_| "Modrinth's answer can't be read.".into())
     }
 
     fn install_one(
@@ -113,12 +105,7 @@ impl Modrinth {
         cancel: &AtomicBool,
         progress: &(dyn Fn(String) + Sync),
     ) -> Result<(), String> {
-        let bytes = fetch(&self.agent, &jar.url, jar.size, cancel, &|have| {
-            progress(format!("Downloading {}: {} of {}", jar.title, size(have), size(jar.size)));
-        })?;
-        if bytes.len() as u64 != jar.size || hex(&Sha512::digest(&bytes)) != jar.sha512 {
-            return Err(format!("{} arrived damaged.", jar.title));
-        }
+        let bytes = get(&self.agent, jar, cancel, progress)?;
         let disk = |e: std::io::Error| format!("{}: {e}", work.display());
         let file = work.join("mod.jar");
         fs::write(&file, bytes).map_err(disk)?;
@@ -192,15 +179,12 @@ impl Store for Modrinth {
     ) -> Result<Vec<Offer>, String> {
         progress("Asking Modrinth".into());
         let tried = tried();
-        let any: Vec<String> = tried.iter().map(|t| format!("project_id:{}", t.project)).collect();
-        let facets = json!([any]).to_string();
-        let found = self.ask("/search", &[("facets", &facets), ("limit", "100")])?;
-        let hits = found["hits"].as_array().ok_or("Modrinth's answer can't be read.")?;
+        let projects: Vec<&str> = tried.iter().map(|t| t.project.as_str()).collect();
         let ids: Vec<&str> = tried.iter().map(|t| t.version.as_str()).collect();
-        let versions = self.ask("/versions", &[("ids", &json!(ids).to_string())])?;
-        let jars = jars(&tried, hits, versions.as_array().ok_or("Modrinth's answer can't be read.")?);
+        let (hits, versions) = look_up(&self.agent, &projects, &ids)?;
+        let jars = jars(&tried, &hits, &versions);
         let installed = self.installed()?;
-        let offers = offers(&tried, hits, &jars, &installed);
+        let offers = offers(&tried, &hits, &jars, &installed);
         *self.jars.lock().unwrap_or_else(|e| e.into_inner()) = jars;
         Ok(offers)
     }
@@ -239,6 +223,48 @@ impl Store for Modrinth {
     }
 }
 
+/// Modrinth's answer to a question.
+pub(super) fn ask(agent: &ureq::Agent, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+    let request = query
+        .iter()
+        .fold(agent.get(&format!("{API}{path}")), |r, (name, value)| r.query(name, value));
+    let response = request.call().map_err(|e| no_answer(&e))?;
+    let body = std::io::Read::take(response.into_reader(), MAX_ANSWER);
+    serde_json::from_reader(body).map_err(|_| UNREADABLE.into())
+}
+
+/// The pages of `projects`, and the `versions` by their IDs.
+pub(super) fn look_up(
+    agent: &ureq::Agent,
+    projects: &[&str],
+    versions: &[&str],
+) -> Result<(Vec<Value>, Vec<Value>), String> {
+    let any: Vec<String> = projects.iter().map(|p| format!("project_id:{p}")).collect();
+    let facets = json!([any]).to_string();
+    let mut found = ask(agent, "/search", &[("facets", &facets), ("limit", "100")])?;
+    let versions = ask(agent, "/versions", &[("ids", &json!(versions).to_string())])?;
+    match (found["hits"].take(), versions) {
+        (Value::Array(hits), Value::Array(versions)) => Ok((hits, versions)),
+        _ => Err(UNREADABLE.into()),
+    }
+}
+
+/// Downloads `jar`, whole and undamaged.
+pub(super) fn get(
+    agent: &ureq::Agent,
+    jar: &Jar,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(String) + Sync),
+) -> Result<Vec<u8>, String> {
+    let bytes = fetch(agent, &jar.url, jar.size, cancel, &|have| {
+        progress(format!("Downloading {}: {} of {}", jar.title, size(have), size(jar.size)));
+    })?;
+    match bytes.len() as u64 == jar.size && hex(&Sha512::digest(&bytes)) == jar.sha512 {
+        true => Ok(bytes),
+        false => Err(format!("{} arrived damaged.", jar.title)),
+    }
+}
+
 /// The files of the tried versions Modrinth still has, by project.
 fn jars(tried: &[Tried], hits: &[Value], versions: &[Value]) -> HashMap<String, Jar> {
     tried
@@ -248,15 +274,15 @@ fn jars(tried: &[Tried], hits: &[Value], versions: &[Value]) -> HashMap<String, 
             let version = versions
                 .iter()
                 .find(|v| v["id"] == t.version.as_str() && v["project_id"] == t.project.as_str())?;
-            Some((t.project.clone(), jar_of(version, hit["title"].as_str()?)?))
+            Some((t.project.clone(), jar_of(version, hit["title"].as_str()?, &["fabric"])?))
         })
         .collect()
 }
 
-/// The file of `version`, when it is for this Minecraft and for Fabric.
-fn jar_of(version: &Value, title: &str) -> Option<Jar> {
+/// The file of `version`, when it is for this Minecraft and one of `loaders`.
+pub(super) fn jar_of(version: &Value, title: &str, loaders: &[&str]) -> Option<Jar> {
     let has = |list: &str, what: &str| version[list].as_array().is_some_and(|l| l.iter().any(|v| v == what));
-    if !has("loaders", "fabric") || !has("game_versions", GAME) {
+    if !loaders.iter().any(|loader| has("loaders", loader)) || !has("game_versions", GAME) {
         return None;
     }
     let files = version["files"].as_array()?;
@@ -374,7 +400,7 @@ fn free_pack(home: &Path, title: &str, slug: &str) -> Result<String, String> {
 }
 
 /// `title` as a file's name, which the world's list of data packs shows.
-fn file_name(title: &str) -> String {
+pub(super) fn file_name(title: &str) -> String {
     title.chars().filter(|c| c.is_ascii_alphanumeric() || " -_'".contains(*c)).collect()
 }
 
@@ -419,11 +445,11 @@ mod tests {
                 "files": [{ "primary": true, "size": 5, "url": url, "hashes": { "sha512": "AB" } }] })
         };
         let there = "https://cdn.modrinth.com/data/a/b.jar";
-        let jar = jar_of(&version("fabric", GAME, there), "Towns").unwrap();
+        let jar = jar_of(&version("fabric", GAME, there), "Towns", &["fabric"]).unwrap();
         assert_eq!((jar.number.as_str(), jar.sha512.as_str()), ("2.0", "ab"));
-        assert_eq!(jar_of(&version("forge", GAME, there), ""), None);
-        assert_eq!(jar_of(&version("fabric", "1.21", there), ""), None);
-        assert_eq!(jar_of(&version("fabric", GAME, "https://elsewhere.com/b.jar"), ""), None);
+        assert_eq!(jar_of(&version("forge", GAME, there), "", &["fabric"]), None);
+        assert_eq!(jar_of(&version("fabric", "1.21", there), "", &["fabric"]), None);
+        assert_eq!(jar_of(&version("fabric", GAME, "https://elsewhere.com/b.jar"), "", &["fabric"]), None);
 
         let tried: Vec<Tried> = serde_json::from_value(json!([
             { "project": "towns", "slug": "towns", "version": "v-towns" },

@@ -222,9 +222,29 @@ pub(crate) fn test_engine() -> Engine {
     Engine::new(without_threads(&mut wasmtime::Config::new())).unwrap()
 }
 
+/// Whether mods run on Wasmtime's interpreter, compiled in this process: on the PS4, which starts
+/// no child process and may refuse new machine code. `HORIZON_WASM_INTERPRETER` tries it elsewhere.
+pub(crate) fn interpreted() -> bool {
+    static INTERPRETED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        cfg!(target_vendor = "sony") || std::env::var_os("HORIZON_WASM_INTERPRETER").is_some()
+    });
+    *INTERPRETED
+}
+
 /// The settings of the engine mods run on, without its epoch ticker.
 pub(crate) fn engine_config() -> wasmtime::Config {
     let mut config = wasmtime::Config::new();
+    if interpreted() {
+        config
+            .target("pulley64")
+            .expect("the interpreter is compiled in");
+        // No signal handlers, and no gigabytes of reserved addresses per memory.
+        config.signals_based_traps(false);
+        config.memory_reservation(0);
+        config.memory_guard_size(0);
+        config.memory_reservation_for_growth(16 << 20);
+        config.memory_init_cow(false);
+    }
     without_threads(&mut config);
     config.epoch_interruption(ENGINE_CONFIG.1);
     config.max_wasm_stack(horizon_guest_stack::GUEST_STACK_BYTES);

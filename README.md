@@ -29,6 +29,7 @@ Tested on a PS4 Pro with firmware 13.52 and GoldHEN. No other console or firmwar
 | Quick loading after the first start | Works: about 10 seconds |
 | The PS4's own on-screen keyboard | Works, tried in chat |
 | Home screen | Works |
+| Shader packs | Can be downloaded in the launcher: 13 that looked right on a PC. Not yet tried on a console |
 | Downloading Horizon's mods | Works for mods without code |
 | Content from Fabric mods | Works for the two tried on a console, Terralith and Towns and Towers. 100 in a test on a PC, see [Mods](#mods) |
 
@@ -61,6 +62,14 @@ Because some converted mods stop the game from starting, the page only offers
 [those that were tried](crates/horizon-game/src/mod_store/modrinth.json) in a world on a PC, in exactly that version:
 100 for now, mostly structures and landscapes. `tools/modrinth_mods.py` tries more.
 
+The same page has shader packs from Modrinth, again only [those that were tried](crates/horizon-game/src/mod_store/shaders.json)
+on a PC (`tools/modrinth_shaders.py`). They go into `shaderpacks`; pick one in the game under Options, Video Settings,
+Shaders, Shader Packs.
+
+Horizon mods made of code (`.hmod` files with a `mod.wasm`) aren't offered for download. Copied into `horizon-mods`,
+they should run through an interpreter, as they did on a PC. No console has tried that yet, and a mod has to be built
+for the version of Horizon this port is based on.
+
 ## Building
 
 You need Linux on x86-64 with `clang`, `lld` and `ar`. The build expects these in `.ps4-sdk/`, which git ignores:
@@ -71,7 +80,7 @@ You need Linux on x86-64 with `clang`, `lld` and `ar`. The build expects these i
 | `.ps4-sdk/rustup/`, `.ps4-sdk/cargo/` | A nightly Rust toolchain with the `rust-src` component |
 | `.ps4-sdk/lib/libps4-vkloader.a` | The Vulkan loader library |
 | `.ps4-sdk/openssl11/lib/` | `libssl.so.1.1` and `libcrypto.so.1.1`, for packaging only |
-| `.ps4-sdk/modules/` | OpenOrbis v0.5.4's stub modules from its `samples/piglet`: `sce_module/libc.prx`, `sce_module/libSceFios2.prx` and `sce_sys/about/right.sprx`. The SDK says packages need them |
+| `.ps4-sdk/modules/` | OpenOrbis v0.5.4's stub modules from its `samples/piglet`: `sce_module/libc.prx`, `sce_module/libSceFios2.prx` and `sce_sys/about/right.sprx`. The SDK says packages need them. For mods made of code, also `horizon-wasm-std.wasm`, which `cargo horizon-mod wasm-std` makes |
 
 There is no setup script for this folder yet. With it in place:
 

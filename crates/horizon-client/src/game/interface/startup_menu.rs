@@ -709,7 +709,7 @@ impl Loading {
                 Event::OpenPackFolder => {
                     let dir = packs::packs_dir();
                     let _ = std::fs::create_dir_all(&dir);
-                    packs::open_folder(&dir);
+                    self.menu.pending_narrator_toast = packs::open_folder(&dir).or(self.menu.pending_narrator_toast.take());
                 }
                 Event::ImportPacks(paths) => {
                     let additional = self.options.as_ref().map_or_else(Vec::new, |options| {
@@ -742,12 +742,12 @@ impl Loading {
                 }
                 Event::OpenDataPackFolder(dir) => {
                     let _ = std::fs::create_dir_all(&dir);
-                    packs::open_folder(&dir);
+                    self.menu.pending_narrator_toast = packs::open_folder(&dir).or(self.menu.pending_narrator_toast.take());
                 }
                 Event::OpenModFolder => {
                     let dir = Game::game_dir().join(horizon_client::mod_list::DIR);
                     let _ = std::fs::create_dir_all(&dir);
-                    packs::open_folder(&dir);
+                    self.menu.pending_narrator_toast = packs::open_folder(&dir).or(self.menu.pending_narrator_toast.take());
                 }
                 Event::BrowseMods => {
                     let ui = &mut self.menu.options.mod_browser;
@@ -798,7 +798,7 @@ impl Loading {
                 Event::OpenShaderPackFolder => {
                     let dir = Game::shader_packs_dir();
                     let _ = std::fs::create_dir_all(&dir);
-                    packs::open_folder(&dir);
+                    self.menu.pending_narrator_toast = packs::open_folder(&dir).or(self.menu.pending_narrator_toast.take());
                 }
                 Event::Credits => {
                     if let Some(gui) = &self.gui {
@@ -843,7 +843,7 @@ impl Loading {
                 Event::OpenStudioFolder => {
                     let dir = std::path::PathBuf::from("recordings");
                     let _ = std::fs::create_dir_all(&dir);
-                    packs::open_folder(&dir);
+                    self.menu.pending_narrator_toast = packs::open_folder(&dir).or(self.menu.pending_narrator_toast.take());
                 }
                 Event::OpenStudioReplay(path) => {
                     self.menu.options_open = false;

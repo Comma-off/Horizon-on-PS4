@@ -34,11 +34,23 @@ pub fn packs_dir() -> PathBuf {
         .unwrap_or_default()
         .join("resourcepacks")
 }
-/// `Blaze3D.openPath`: the desktop's handler on the folder (the default file manager).
-pub fn open_folder(dir: &Path) {
+/// `Blaze3D.openPath`: the desktop's handler on the folder (the default file manager). A console
+/// has none: the note to show there says where the folder is.
+pub fn open_folder(dir: &Path) -> Option<horizon_client::toasts::SystemToast> {
+    #[cfg(target_vendor = "sony")]
+    {
+        use horizon_client::{text::Text, toasts::SystemToast};
+        let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let title = Text::tr("pack.openFolder", &[]);
+        let message = Text::literal(dir.display().to_string());
+        Some(SystemToast::new(title, Some(message)).with_display_time(SystemToast::LONG_DISPLAY_TIME))
+    }
+    #[cfg(not(target_vendor = "sony"))]
     if let Err(e) = horizon_client::desktop::open_path(dir) {
         log::warn!("Horizon: could not open {}: {e}", dir.display());
     }
+    #[cfg(not(target_vendor = "sony"))]
+    None
 }
 /// `Blaze3D.openUri`: the system browser on the link.
 pub fn open_uri(uri: &str) {

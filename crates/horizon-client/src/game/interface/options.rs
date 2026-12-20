@@ -637,7 +637,7 @@ impl Game<'_> {
                 Event::OpenPackFolder => {
                     let dir = super::packs::packs_dir();
                     let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
+                    self.narrator_toast = super::packs::open_folder(&dir).or(self.narrator_toast.take());
                 }
                 Event::ImportPacks(paths) => {
                     let additional = self.discover_mod_packs(mod_api::PackType::ClientResources);
@@ -668,12 +668,12 @@ impl Game<'_> {
                 }
                 Event::OpenDataPackFolder(dir) => {
                     let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
+                    self.narrator_toast = super::packs::open_folder(&dir).or(self.narrator_toast.take());
                 }
                 Event::OpenModFolder => {
                     let dir = Self::game_dir().join(horizon_client::mod_list::DIR);
                     let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
+                    self.narrator_toast = super::packs::open_folder(&dir).or(self.narrator_toast.take());
                 }
                 // The Mods screen's links go through ConfirmLinkScreen, back to the options.
                 Event::OpenLink(url) => self.confirm_untrusted_link(&url, Screen::Options),
@@ -718,7 +718,7 @@ impl Game<'_> {
                 Event::OpenShaderPackFolder => {
                     let dir = Self::shader_packs_dir();
                     let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
+                    self.narrator_toast = super::packs::open_folder(&dir).or(self.narrator_toast.take());
                 }
                 Event::NativeSettings(i) => self.native_settings_refresh(i),
                 Event::NativeSetting(i, j) => self.native_setting_event(i, j),
@@ -739,7 +739,7 @@ impl Game<'_> {
                 Event::OpenStudioFolder => {
                     let dir = std::path::PathBuf::from("recordings");
                     let _ = std::fs::create_dir_all(&dir);
-                    super::packs::open_folder(&dir);
+                    self.narrator_toast = super::packs::open_folder(&dir).or(self.narrator_toast.take());
                 }
             }
         }

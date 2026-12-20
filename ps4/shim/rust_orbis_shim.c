@@ -236,6 +236,18 @@ int procctl(int idtype, int64_t id, int cmd, void *data) {
     return -1;
 }
 
+// No other program can be started. Rust's std asks for these first, with FreeBSD's 8-byte types;
+// the SDK's own would write its far larger ones over the caller's stack.
+int posix_spawnattr_init(void *attributes) {
+    (void)attributes;
+    return ENOSYS;
+}
+
+int posix_spawn_file_actions_init(void *actions) {
+    (void)actions;
+    return ENOSYS;
+}
+
 // Weak symbols referenced by Rust std / orbis-compat that must not remain undefined imports for create-fself
 int posix_spawn_file_actions_addchdir(void *actions, const char *path) {
     (void)actions; (void)path;

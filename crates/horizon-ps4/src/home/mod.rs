@@ -71,7 +71,7 @@ pub struct Home {
     problem: Option<String>,
 }
 
-const MENU: [&str; 4] = ["Play", "Mods", "Account", "Close"];
+const MENU: [&str; 4] = ["Play", "Mods and shaders", "Account", "Close"];
 
 impl Home {
     pub fn new(dir: &Path, account: Option<String>, can_sign_in: bool) -> Self {
@@ -242,7 +242,7 @@ impl Home {
     }
 
     fn draw_mods(&self, c: &mut Canvas) {
-        title(c, "Mods");
+        title(c, "Mods and shaders");
         // The selected row stays in view.
         let first = self.row.saturating_sub(ROWS - 1);
         let place = |i: usize| 230.0 + (i - first) as f32 * 112.0;
@@ -277,11 +277,11 @@ impl Home {
 
     fn draw_offers(&self, c: &mut Canvas) {
         title(c, SOURCES[self.source].0);
-        let count = format!("{} mods", self.offers.len());
+        let count = format!("{} to choose from", self.offers.len());
         let width = c.text_width(Face::Regular, 34.0, &count);
         c.text(Face::Regular, 34.0, LEFT + WIDE - 32.0 - width, 172.0, SOFT, &count);
         if self.offers.is_empty() {
-            paragraph(c, 290.0, "There are no mods for this version of Horizon yet.");
+            paragraph(c, 290.0, "There is nothing for this version of Horizon yet.");
         }
         let first = self.row.saturating_sub(ROWS - 1);
         for (i, o) in self.offers.iter().enumerate().skip(first).take(ROWS) {
