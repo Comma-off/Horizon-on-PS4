@@ -61,6 +61,12 @@ Because some converted mods stop the game from starting, the page only offers
 [those that were tried](crates/horizon-game/src/mod_store/modrinth.json) in a world on a PC, in exactly that version:
 100 for now, mostly structures and landscapes. `tools/modrinth_mods.py` tries more.
 
+One Fabric mod made of code comes with the game, rewritten in Rust:
+[Not Enough Tooltips](https://modrinth.com/mod/notenoughtooltips) by Marmarek, from
+[its source](https://github.com/Comma-off/Not-Enough-Tooltips). When you change the item in your hand, it shows the
+item's durability, damage, enchantments, potion effects or shulker box contents over the hotbar. It's off until you
+turn it on in the Mods page.
+
 ## Building
 
 You need Linux on x86-64 with `clang`, `lld` and `ar`. The build expects these in `.ps4-sdk/`, which git ignores:
@@ -99,6 +105,7 @@ On the console, the game keeps its worlds, settings and resources in `/data/hori
 |---|---|
 | [`crates/horizon-ps4`](crates/horizon-ps4) | Controller, sound, sign-in, downloads and start-up settings for the PS4 |
 | [`crates/horizon-ps4-app`](crates/horizon-ps4-app) | The program itself, and the signed list of mods |
+| [`extras/mods/not-enough-tooltips`](extras/mods/not-enough-tooltips) | The Not Enough Tooltips mod |
 | [`ps4/shim`](ps4/shim) | The C layer between Rust and the console's system libraries |
 | [`ps4/build.sh`](ps4/build.sh), [`ps4/orbis-cc.sh`](ps4/orbis-cc.sh), [`ps4/orbis-ld.sh`](ps4/orbis-ld.sh) | Build, C compiler and link scripts |
 | [`ps4/smoke`](ps4/smoke) | The toolchain test |

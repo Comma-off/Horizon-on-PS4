@@ -13,6 +13,7 @@ members = [
     "crates/horizon-game",
     "crates/horizon-official",
     "extras/mods/inventory",
+    "extras/mods/not-enough-tooltips",
     "crates/horizon-heartbeat",
     "crates/horizon-name-tag",
     "crates/horizon-pregen",

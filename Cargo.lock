@@ -3219,6 +3219,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "horizon-not-enough-tooltips"
+version = "1.1.0"
+dependencies = [
+ "horizon-mod-api",
+ "serde_json",
+]
+
+[[package]]
 name = "horizon-official"
 version = "0.1.0"
 dependencies = [
@@ -3432,6 +3440,7 @@ version = "0.1.0"
 dependencies = [
  "horizon-addresses",
  "horizon-game",
+ "horizon-not-enough-tooltips",
  "horizon-platform",
  "horizon-ps4",
  "horizon-release-sign",

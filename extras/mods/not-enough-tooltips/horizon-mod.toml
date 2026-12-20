@@ -1,0 +1,19 @@
+id = "notenoughtooltips"
+name = "Not Enough Tooltips"
+version = "1.1.0"
+description = "Shows a held item's durability, damage, enchantments and contents over the hotbar, as Bedrock Edition does."
+authors = ["Marmarek"]
+license = "MIT"
+homepage = "https://modrinth.com/mod/notenoughtooltips"
+issues = "https://github.com/Comma-off/Not-Enough-Tooltips/issues"
+api = "0.2"
+side = "client"
+builtin = true
+default_enabled = false
+capabilities = ["registries"]
+
+[ported_from]
+id = "notenoughtooltips"
+version = "1.1-release+26.1"
+license = "MIT"
+url = "https://github.com/Comma-off/Not-Enough-Tooltips"

@@ -1,0 +1,18 @@
+[package]
+name = "horizon-not-enough-tooltips"
+version = "1.1.0"
+edition.workspace = true
+# The original mod's licence, in LICENSE.
+license = "MIT"
+rust-version.workspace = true
+description = "Not Enough Tooltips for Horizon: a popup over the hotbar with the held item's details"
+
+[dependencies]
+mod_api = { package = "horizon-mod-api", path = "../../../crates/horizon-mod-api" }
+serde_json = "1"
+
+[dev-dependencies]
+mod_api = { package = "horizon-mod-api", path = "../../../crates/horizon-mod-api", features = ["testing"] }
+
+[lints]
+workspace = true

@@ -44,6 +44,30 @@ capabilities = ["registries"]
 }
 
 #[test]
+fn a_mod_built_in_is_off_until_it_is_switched() {
+    let dir = folder("built-in");
+    let built_in = r#"id = "tips"
+name = "Tips"
+version = "1.0.0"
+description = "Shows tips."
+api = "0.2"
+builtin = true
+capabilities = ["registries"]
+default_enabled = false
+"#;
+    let only = || {
+        let [tips] = mods::installed_with(&dir, &[built_in]).try_into().unwrap();
+        tips
+    };
+    let tips: Mod = only();
+    assert_eq!((tips.name.as_str(), tips.detail.as_str()), ("Tips", "Comes with the game. Shows tips."));
+    assert!(!tips.on);
+    mods::switch(&dir, "tips", true).unwrap();
+    assert!(only().on);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn the_menu_leads_everywhere_and_back() {
     use Key::*;
     let dir = folder("menu");
