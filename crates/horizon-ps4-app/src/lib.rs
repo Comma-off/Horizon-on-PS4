@@ -14,18 +14,6 @@ use std::time::Duration;
 /// Where the signed lists verified last are kept, in the game folder.
 const LISTS: &str = "dist";
 
-/// Adds the mods built into the program, all off until the player turns them on.
-pub fn register() {
-    use horizon_not_enough_tooltips::{BUILT, MANIFEST_TOML, entry};
-    horizon_ps4::home::mods::add_built_in(MANIFEST_TOML);
-    horizon_game::register_builtin_mod(horizon_game::BuiltinMod {
-        built: BUILT,
-        manifest_toml: MANIFEST_TOML,
-        entry,
-        legacy_preferences: |_, _, _| {},
-    });
-}
-
 /// Brings the verified index in `home` up to date.
 pub fn refresh(home: &Path) -> Result<(), String> {
     let agent = ureq::AgentBuilder::new()
@@ -97,17 +85,4 @@ fn get(agent: &ureq::Agent, url: &str, cap: usize) -> Result<Vec<u8>, String> {
         .read_to_end(&mut body)
         .map_err(|_| "The connection was lost.".to_owned())?;
     Ok(body)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_home_screen_lists_the_mods_built_in() {
-        register();
-        let mods = horizon_ps4::home::mods::installed(Path::new("/nowhere"));
-        let listed: Vec<_> = mods.iter().map(|m| (m.name.as_str(), m.on)).collect();
-        assert_eq!(listed, [("Not Enough Tooltips", false)]);
-    }
 }

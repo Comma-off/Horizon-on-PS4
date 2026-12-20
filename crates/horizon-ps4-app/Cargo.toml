@@ -19,13 +19,12 @@ console = ["horizon-game/horizon-extras", "horizon-game/system-allocator"]
 [dependencies]
 horizon-addresses = { path = "../horizon-addresses" }
 horizon-game = { path = "../horizon-game", default-features = false, features = ["ps4"] }
-horizon-not-enough-tooltips = { path = "../../extras/mods/not-enough-tooltips" }
 horizon-platform = { path = "../horizon-platform", features = ["mod-index"] }
-horizon-ps4 = { path = "../horizon-ps4" }
 horizon-release-sign = { path = "../horizon-release-sign" }
 ureq = { version = "2", default-features = false, features = ["tls"] }
 
 [dev-dependencies]
+horizon-ps4 = { path = "../horizon-ps4" }
 png = "0.18"
 
 [lints]

@@ -1,18 +1,9 @@
 //! The installed mods and their switches, in the list the game itself keeps.
 
-use horizon_mod_package::manifest::{self, Manifest, Package};
+use horizon_mod_package::manifest::{self, Package};
 use horizon_mod_package::mod_list::{DIR, FILE, ModList};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-
-/// The manifests of the mods built into the program.
-static BUILT_IN: Mutex<Vec<&str>> = Mutex::new(Vec::new());
-
-/// Lists a mod built into the program among the installed ones.
-pub fn add_built_in(manifest: &'static str) {
-    BUILT_IN.lock().unwrap_or_else(PoisonError::into_inner).push(manifest);
-}
 
 /// The data packs the game copies into each new world, and where the ones switched off wait.
 pub const PACKS: &str = "new-world-datapacks";
@@ -29,10 +20,6 @@ pub struct Mod {
 }
 
 pub fn installed(dir: &Path) -> Vec<Mod> {
-    installed_with(dir, &BUILT_IN.lock().unwrap_or_else(PoisonError::into_inner))
-}
-
-pub(super) fn installed_with(dir: &Path, built_in: &[&str]) -> Vec<Mod> {
     let list = ModList::load(dir);
     let read = |path: PathBuf| match Package::read(&path) {
         Ok(package) if package.is_native() => Mod {
@@ -55,20 +42,6 @@ pub(super) fn installed_with(dir: &Path, built_in: &[&str]) -> Vec<Mod> {
         },
     };
     let mut mods: Vec<Mod> = manifest::find(&dir.join(DIR)).into_iter().map(read).collect();
-    let built_in = built_in.iter().filter_map(|text| {
-        Manifest::parse(text).inspect_err(|e| eprintln!("A built-in mod isn't listed: {e}")).ok()
-    });
-    for m in built_in {
-        // One in the mods folder takes the place of the one built in.
-        if !mods.iter().any(|other| other.id.as_ref() == Some(&m.id)) {
-            mods.push(Mod {
-                on: list.enabled.contains(&m.id),
-                id: Some(m.id),
-                name: m.name,
-                detail: format!("Comes with the game. {}", m.description),
-            });
-        }
-    }
     for (folder, on) in [(PACKS, true), (PACKS_OFF, false)] {
         let files = fs::read_dir(dir.join(folder)).into_iter().flatten().flatten();
         let names = files.filter_map(|file| file.file_name().into_string().ok());
