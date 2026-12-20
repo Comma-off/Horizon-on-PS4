@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::dpi::PhysicalPosition;
 use crate::error::EventLoopError;
-use crate::event::{self, ElementState, Ime, MouseButton, StartCause};
+use crate::event::{self, ElementState, MouseButton, StartCause};
 use crate::event_loop::{self, ControlFlow, DeviceEvents};
 use crate::window::{
     CustomCursor as RootCustomCursor, CustomCursorSource, Theme, WindowId as RootWindowId,
@@ -40,7 +40,7 @@ unsafe extern "C" {
     fn horizon_ps4_early_init(out_user_id: *mut i32) -> i32;
     fn horizon_ps4_pad_open(user_id: i32) -> i32;
     fn horizon_ps4_pad_read(handle: i32, out: *mut RawOrbisPadState) -> i32;
-    fn horizon_ps4_ime_poll(out_utf8: *mut core::ffi::c_char, max_bytes: usize) -> i32;
+    fn horizon_ps4_ime_showing() -> i32;
 }
 
 pub struct EventLoop<T> {
@@ -126,10 +126,12 @@ impl<T: 'static> EventLoop<T> {
                 self.windows.retain(|w| w.id != destroy_id);
             }
 
-            // Poll DualShock 4 touchpad -> pointer cursor & click, plus PS4 SceImeDialog text commit
+            // Poll DualShock 4 touchpad -> pointer cursor & click. While the system's
+            // keyboard shows, the touchpad is the keyboard's. Its text goes to the game through
+            // `horizon-ps4`, which alone may poll it: whoever sees it finished first takes it away.
             if let Some(primary) = self.windows.first() {
                 let wid = RootWindowId(primary.id);
-                if self.pad_handle >= 0 {
+                if self.pad_handle >= 0 && unsafe { horizon_ps4_ime_showing() } == 0 {
                     let mut raw = RawOrbisPadState::default();
                     if unsafe { horizon_ps4_pad_read(self.pad_handle, &mut raw) } == 0
                         && raw.connected != 0
@@ -168,31 +170,6 @@ impl<T: 'static> EventLoop<T> {
                                         },
                                         button: MouseButton::Left,
                                     },
-                                },
-                                &self.window_target,
-                            );
-                        }
-                    }
-                }
-
-                // Poll active PS4 SceImeDialog result if open
-                let mut ime_buf = [0u8; 512];
-                let ime_rc = unsafe {
-                    horizon_ps4_ime_poll(
-                        ime_buf.as_mut_ptr().cast::<core::ffi::c_char>(),
-                        ime_buf.len(),
-                    )
-                };
-                if ime_rc == 1 {
-                    let len = ime_buf.iter().position(|&b| b == 0).unwrap_or(ime_buf.len());
-                    if let Ok(committed) = std::str::from_utf8(&ime_buf[..len]) {
-                        if !committed.is_empty() {
-                            event_handler(
-                                event::Event::WindowEvent {
-                                    window_id: wid,
-                                    event: event::WindowEvent::Ime(Ime::Commit(
-                                        committed.to_owned(),
-                                    )),
                                 },
                                 &self.window_target,
                             );

@@ -444,6 +444,10 @@ int horizon_ps4_pad_set_vibration(int handle, uint8_t large_motor, uint8_t small
 #define IME_NO_AUTO_CAPITALIZATION 0x2
 static uint16_t g_ime_text[IME_MAX + 1];
 static int g_ime_open = 0;
+// Polls in a row that found no keyboard at all.
+static int g_ime_absent = 0;
+
+int horizon_ps4_ime_showing(void) { return g_ime_open; }
 
 int horizon_ps4_ime_open(uint32_t user, const uint16_t *text, uint32_t max_length, int lines) {
     char line[96];
@@ -477,13 +481,20 @@ int horizon_ps4_ime_open(uint32_t user, const uint16_t *text, uint32_t max_lengt
     snprintf(line, sizeof(line), "keyboard: opened (%x)", (unsigned)rc);
     horizon_ps4_log(line);
     g_ime_open = rc == 0;
+    g_ime_absent = 0;
     return rc;
 }
 
-// 0 while typing, 1 with the text, -1 when it closed without one.
+// 0 while typing, 1 with the text, -1 when it closed without one. The end takes the keyboard away,
+// so there is one caller only (crates/horizon-ps4/src/keyboard.rs).
 int horizon_ps4_ime_poll(const uint16_t **text) {
     if (!g_ime_open) return -1;
-    if (sceImeDialogGetStatus() == ORBIS_DIALOG_STATUS_RUNNING) return 0;
+    OrbisDialogStatus status = sceImeDialogGetStatus();
+    if (status != ORBIS_DIALOG_STATUS_STOPPED) {
+        // It may not be there yet; one that stays away for two seconds isn't coming back.
+        g_ime_absent = status == ORBIS_DIALOG_STATUS_RUNNING ? 0 : g_ime_absent + 1;
+        if (g_ime_absent < 120) return 0;
+    }
     OrbisDialogResult result;
     memset(&result, 0, sizeof(result));
     int rc = sceImeDialogGetResult(&result);
@@ -491,12 +502,21 @@ int horizon_ps4_ime_poll(const uint16_t **text) {
     g_ime_open = 0;
     g_ime_text[IME_MAX] = 0;
     *text = g_ime_text;
+    // How it ended and how long the text is, never the text.
+    int length = 0;
+    while (g_ime_text[length]) ++length;
+    char line[96];
+    snprintf(line, sizeof(line), "keyboard: ended (status %d, result %x, end %d, length %d)",
+             (int)status, (unsigned)rc, (int)result.endstatus, length);
+    horizon_ps4_log(line);
     return rc == 0 && result.endstatus == ORBIS_DIALOG_OK ? 1 : -1;
 }
 
 // The keyboard goes away over the next frames: poll until it has.
 void horizon_ps4_ime_close(void) {
-    if (g_ime_open) sceImeDialogAbort();
+    if (!g_ime_open) return;
+    horizon_ps4_log("keyboard: the game closes it");
+    sceImeDialogAbort();
 }
 
 int horizon_ps4_pad_set_lightbar(int handle, uint8_t r, uint8_t g, uint8_t b) {
