@@ -29,7 +29,7 @@ Tested on a PS4 Pro with firmware 13.52 and GoldHEN. No other console or firmwar
 | Quick loading after the first start | Works: about 10 seconds |
 | The PS4's own on-screen keyboard | Works, tried in chat |
 | Home screen | Works |
-| Shader packs | Can be downloaded in the launcher: 13 that looked right on a PC. Not yet tried on a console |
+| Shader packs | Can be downloaded in the launcher: 13 that looked right on a PC. Downloading works on a console; playing with one is not yet tried |
 | Downloading Horizon's mods | Works for mods without code |
 | Content from Fabric mods | Works for the two tried on a console, Terralith and Towns and Towers. 100 in a test on a PC, see [Mods](#mods) |
 
@@ -128,6 +128,7 @@ The rest is Horizon itself. See its [architecture notes](docs/architecture.md) a
 
 Horizon is released under the [GNU LGPL, version 3 or later](LICENSE), with earlier code also available under the
 [MIT licence](LICENSES/MIT.txt). Dependencies keep their own licences: see the [notices](THIRD_PARTY_NOTICES.md).
+The PS4's memory allocator (`ps4/shim/horizon_malloc.c`) is from musl, under the MIT licence.
 The PS4 SDK is not part of this repository and has its own terms, including GPL-3.0 parts that are used when linking.
 
 <sub><b>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</b>

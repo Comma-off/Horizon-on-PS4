@@ -6,8 +6,8 @@ pub use constants::{GUEST_STACK_BYTES, HOST_HEADROOM};
 
 /// Spawn guarantees the reservation even on platforms without a stack-size query.
 pub fn builder() -> std::thread::Builder {
-    // A console commits its threads' stacks out of a small pool, so it runs no guests
-    // (`inspect_current` refuses them) and its threads get only the host's part.
+    // A console commits its threads' stacks out of a small pool, and its guests run on the
+    // interpreter's own stack, so its threads get only the host's part.
     #[cfg(target_vendor = "sony")]
     return std::thread::Builder::new().stack_size(HOST_HEADROOM);
     #[cfg(not(target_vendor = "sony"))]
@@ -498,9 +498,10 @@ fn inspect_current() -> Result<(), &'static str> {
             return too_small(high - low, "GetCurrentThreadStackLimits");
         }
     }
-    #[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+    // The PS4's guests don't use the calling thread's stack (`builder`).
+    #[cfg(not(any(target_os = "linux", target_vendor = "apple", target_vendor = "sony", windows)))]
     return Err("GuestStackUnavailable: stack inspection is unsupported on this platform");
-    #[cfg(any(target_os = "linux", target_vendor = "apple", windows))]
+    #[cfg(any(target_os = "linux", target_vendor = "apple", target_vendor = "sony", windows))]
     Ok(())
 }
 

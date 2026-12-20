@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+void orbis_log(const char *format, ...);
 void *__mmap(void *address, size_t length, int protection, int flags, int fd, long offset);
 
 #define PAGE ((size_t)0x4000)
@@ -32,5 +33,13 @@ __attribute__((visibility("hidden"))) void *__expand_heap(size_t *size) {
     }
     if (area == (void *)-1) return NULL;
     *size = step;
+    // So that a log tells whether the heap or the large blocks took the memory. The caller holds
+    // malloc's lock, so these need none.
+    static size_t grown, shown;
+    grown += step;
+    if (grown - shown >= (size_t)256 << 20) {
+        shown = grown;
+        orbis_log("mem heap: grown to %zu MiB", grown >> 20);
+    }
     return area;
 }

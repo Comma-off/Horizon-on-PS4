@@ -32,7 +32,7 @@ mkdir -p "$OUT" "$K/lib"
 
 # 1. The shim, with the SDK's own flags (orbis-compat's headers ahead of the SDK's).
 for part in rust_orbis_shim horizon_rust_abi horizon_diag horizon_gpu_report horizon_gpu_edit horizon_screen horizon_heap horizon_links \
-  horizon_mremap horizon_threads; do
+  horizon_malloc horizon_mremap horizon_threads; do
   clang --target=x86_64-pc-freebsd12-elf -O2 -Wall -fPIC -funwind-tables -march=btver2 \
     -D__PS4__ -DPS4 -D__ORBIS__ -D_BSD_SOURCE=1 -isysroot "$B/sdk" \
     -isystem "$B/orbis-compat/include" -isystem "$B/sdk/include" \
@@ -42,7 +42,7 @@ rm -f "$K/lib/librust_orbis_shim.a.new"
 ar rcsD "$K/lib/librust_orbis_shim.a.new" "$K/lib/rust_orbis_shim.o" \
   "$K/lib/horizon_rust_abi.o" "$K/lib/horizon_diag.o" "$K/lib/horizon_gpu_report.o" \
   "$K/lib/horizon_gpu_edit.o" "$K/lib/horizon_screen.o" "$K/lib/horizon_links.o" \
-  "$K/lib/horizon_heap.o" "$K/lib/horizon_mremap.o" "$K/lib/horizon_threads.o"
+  "$K/lib/horizon_heap.o" "$K/lib/horizon_malloc.o" "$K/lib/horizon_mremap.o" "$K/lib/horizon_threads.o"
 # Kept as it was when nothing changed, so `relink` below can go by its date.
 if cmp -s "$K/lib/librust_orbis_shim.a.new" "$K/lib/librust_orbis_shim.a"; then
   rm "$K/lib/librust_orbis_shim.a.new"
