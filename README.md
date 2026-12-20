@@ -30,7 +30,7 @@ Tested on a PS4 Pro with firmware 13.52 and GoldHEN. No other console or firmwar
 | The PS4's own on-screen keyboard | Written, not yet tried on a console |
 | Home screen | Works |
 | Downloading Horizon's mods | Works for mods without code |
-| Content from Fabric mods | 29 mods in a test on a PC, not yet tried on a console, see [Mods](#mods) |
+| Content from Fabric mods | 100 mods in a test on a PC, not yet tried on a console, see [Mods](#mods) |
 
 ## What you will need
 
@@ -59,7 +59,7 @@ pack for new worlds when it reshapes the game's own landscapes. This project doe
 
 Because some converted mods stop the game from starting, the page only offers
 [those that were tried](crates/horizon-game/src/mod_store/modrinth.json) in a world on a PC, in exactly that version:
-29 for now, mostly structures and landscapes. `tools/modrinth_mods.py` tries more.
+100 for now, mostly structures and landscapes. `tools/modrinth_mods.py` tries more.
 
 ## Building
 

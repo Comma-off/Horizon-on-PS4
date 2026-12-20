@@ -135,17 +135,13 @@ impl Modrinth {
             "dependency": false,
         });
         if tried.pack {
-            let id = format!("{}/{}.zip", mods::PACKS, file_name(&jar.title));
+            let old = mod_registry::installed_from(&self.home, SOURCE)?.remove(&tried.project);
+            if let Some((_, old)) = old {
+                self.remove_pack(&old)?;
+            }
+            let id = free_pack(&self.home, &jar.title, &tried.slug)?;
             let to = self.home.join(&id);
             let there = |e: std::io::Error| format!("{}: {e}", to.display());
-            let old = mod_registry::installed_from(&self.home, SOURCE)?.remove(&tried.project);
-            match old {
-                Some((_, old)) => self.remove_pack(&old)?,
-                None if mods::pack_file(&self.home, &id).is_some() => {
-                    return Err(format!("{id} is already there: move it away first."));
-                }
-                None => {}
-            }
             fs::create_dir_all(self.home.join(mods::PACKS)).map_err(there)?;
             fs::rename(&file, &to).map_err(there)?;
             entry["file"] = id.into();
@@ -369,6 +365,14 @@ fn pack(folder: &Path, to: &Path) -> Result<(), String> {
     fs::write(to, bytes).map_err(|e| format!("{}: {e}", to.display()))
 }
 
+/// A data pack file no other pack has: two mods may share a title.
+fn free_pack(home: &Path, title: &str, slug: &str) -> Result<String, String> {
+    let title = file_name(title);
+    let ids = [title.clone(), format!("{title} - {slug}")].map(|name| format!("{}/{name}.zip", mods::PACKS));
+    let free = ids.iter().find(|id| mods::pack_file(home, id).is_none());
+    free.cloned().ok_or_else(|| format!("{} is already there: move it away first.", ids[1]))
+}
+
 /// `title` as a file's name, which the world's list of data packs shows.
 fn file_name(title: &str) -> String {
     title.chars().filter(|c| c.is_ascii_alphanumeric() || " -_'".contains(*c)).collect()
@@ -393,6 +397,19 @@ mod tests {
         assert_eq!(mods::PACKS, horizon_client::datapack::NEW_WORLD_PACKS);
         // Modrinth answers at most this many.
         assert!(tried.len() <= 100);
+    }
+
+    #[test]
+    fn two_packs_of_one_title_get_files_of_their_own() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let first = free_pack(home, "Structures", "one").unwrap();
+        assert_eq!(first, "new-world-datapacks/Structures.zip");
+        // Switched off, it still has its name.
+        fs::create_dir_all(home.join("new-world-datapacks-off")).unwrap();
+        fs::write(home.join("new-world-datapacks-off/Structures.zip"), "").unwrap();
+        let second = free_pack(home, "Structures", "two").unwrap();
+        assert_eq!(second, "new-world-datapacks/Structures - two.zip");
     }
 
     #[test]
