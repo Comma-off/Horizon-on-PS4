@@ -27,7 +27,7 @@ Tested on a PS4 Pro with firmware 13.52 and GoldHEN. No other console or firmwar
 | Getting the game files on the console | Works in a test |
 | Microsoft account sign-in on the console | Written, needs Mojang's approval of the app |
 | Quick loading after the first start | Works: about 10 seconds |
-| The PS4's own on-screen keyboard | Opens, but what you typed was lost. Fixed, not yet tried on a console |
+| The PS4's own on-screen keyboard | Works, tried in chat |
 | Home screen | Works |
 | Downloading Horizon's mods | Works for mods without code |
 | Content from Fabric mods | Works for the two tried on a console, Terralith and Towns and Towers. 100 in a test on a PC, see [Mods](#mods) |
