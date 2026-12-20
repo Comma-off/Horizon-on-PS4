@@ -23,6 +23,7 @@
 #include <orbis/AudioOut.h>
 #include <orbis/CommonDialog.h>
 #include <orbis/ImeDialog.h>
+#include <orbis/Sysmodule.h>
 #include <orbis/Net.h>
 #include <orbis/Pad.h>
 #include <orbis/SystemService.h>
@@ -437,109 +438,65 @@ int horizon_ps4_pad_set_vibration(int handle, uint8_t large_motor, uint8_t small
     return scePadSetVibration(handle, &vibe);
 }
 
-// PS4 SceImeDialog On-Screen Keyboard (UTF-8 <-> UTF-16 firmware buffer)
-static uint16_t g_ime_buf[512];
-static uint16_t g_ime_title[128];
-static uint16_t g_ime_placeholder[128];
-static int g_ime_active = 0;
+// The system's on-screen keyboard. Its texts are UTF-16, whatever wchar_t is here.
+#define IME_MAX 2048
+#define IME_MULTILINE 0x1
+#define IME_NO_AUTO_CAPITALIZATION 0x2
+static uint16_t g_ime_text[IME_MAX + 1];
+static int g_ime_open = 0;
 
-static void utf8_to_utf16le(const char *src, uint16_t *dst, size_t max_units) {
-    if (!dst || max_units == 0) return;
-    size_t out = 0;
-    const unsigned char *s = (const unsigned char *)(src ? src : "");
-    while (*s && out + 1 < max_units) {
-        uint32_t cp = 0;
-        if (*s < 0x80) {
-            cp = *s++;
-        } else if ((*s & 0xE0) == 0xC0 && s[1]) {
-            cp = ((*s & 0x1F) << 6) | (s[1] & 0x3F);
-            s += 2;
-        } else if ((*s & 0xF0) == 0xE0 && s[1] && s[2]) {
-            cp = ((*s & 0x0F) << 12) | ((s[1] & 0x3F) << 6) | (s[2] & 0x3F);
-            s += 3;
-        } else {
-            s++;
-            cp = '?';
-        }
-        dst[out++] = (uint16_t)(cp <= 0xFFFF ? cp : '?');
+int horizon_ps4_ime_open(uint32_t user, const uint16_t *text, uint32_t max_length, int lines) {
+    char line[96];
+    if (g_ime_open) return -1;
+    if (max_length == 0 || max_length > IME_MAX) max_length = IME_MAX;
+    // Loading it again does nothing.
+    int module = sceSysmoduleLoadModule(ORBIS_SYSMODULE_IME_DIALOG);
+    if (module < 0) {
+        snprintf(line, sizeof(line), "keyboard: no module (%x)", (unsigned)module);
+        horizon_ps4_log(line);
+        return module;
     }
-    dst[out] = 0;
-}
-
-static size_t utf16le_to_utf8(const uint16_t *src, char *dst, size_t max_bytes) {
-    if (!dst || max_bytes == 0) return 0;
-    size_t out = 0;
-    for (size_t i = 0; src && src[i]; ++i) {
-        uint16_t u = src[i];
-        if (u < 0x80) {
-            if (out + 1 >= max_bytes) break;
-            dst[out++] = (char)u;
-        } else if (u < 0x800) {
-            if (out + 2 >= max_bytes) break;
-            dst[out++] = (char)(0xC0 | (u >> 6));
-            dst[out++] = (char)(0x80 | (u & 0x3F));
-        } else {
-            if (out + 3 >= max_bytes) break;
-            dst[out++] = (char)(0xE0 | (u >> 12));
-            dst[out++] = (char)(0x80 | ((u >> 6) & 0x3F));
-            dst[out++] = (char)(0x80 | (u & 0x3F));
-        }
-    }
-    dst[out] = '\0';
-    return out;
-}
-
-int horizon_ps4_ime_open(uint32_t user_id, const char *title, const char *initial_text, uint32_t max_len) {
-    if (g_ime_active) {
-        return -1;
-    }
-    sceCommonDialogInitialize();
-    if (max_len == 0 || max_len > 500) max_len = 256;
-    memset(g_ime_buf, 0, sizeof(g_ime_buf));
-    memset(g_ime_title, 0, sizeof(g_ime_title));
-    memset(g_ime_placeholder, 0, sizeof(g_ime_placeholder));
-    utf8_to_utf16le(initial_text, g_ime_buf, max_len + 1);
-    utf8_to_utf16le(title ? title : "Horizon", g_ime_title, 128);
-    utf8_to_utf16le("Enter text...", g_ime_placeholder, 128);
+    sceCommonDialogInitialize(); // an error when it is already
+    memset(g_ime_text, 0, sizeof(g_ime_text));
+    for (uint32_t i = 0; i < max_length && text[i]; ++i) g_ime_text[i] = text[i];
 
     OrbisImeDialogSetting setting;
     memset(&setting, 0, sizeof(setting));
-    setting.userId = user_id;
+    setting.userId = user;
     setting.type = ORBIS_TYPE_DEFAULT;
     setting.enterLabel = ORBIS_BUTTON_LABEL_DEFAULT;
-    setting.maxTextLength = max_len;
-    setting.inputTextBuffer = (wchar_t *)g_ime_buf;
+    // Commands are lower case.
+    setting.option = IME_NO_AUTO_CAPITALIZATION | (lines ? IME_MULTILINE : 0);
+    setting.maxTextLength = max_length;
+    setting.inputTextBuffer = (wchar_t *)g_ime_text;
     setting.posx = 960.0f;
     setting.posy = 540.0f;
     setting.horizontalAlignment = ORBIS_H_CENTER;
     setting.verticalAlignment = ORBIS_V_CENTER;
-    setting.title = (const wchar_t *)g_ime_title;
-    setting.placeholder = (const wchar_t *)g_ime_placeholder;
-
-    int32_t rc = sceImeDialogInit(&setting, NULL);
-    if (rc == 0) {
-        g_ime_active = 1;
-    }
+    int rc = sceImeDialogInit(&setting, NULL);
+    snprintf(line, sizeof(line), "keyboard: opened (%x)", (unsigned)rc);
+    horizon_ps4_log(line);
+    g_ime_open = rc == 0;
     return rc;
 }
 
-// Returns: 0 = still running, 1 = submitted (out_utf8 filled), -1 = cancelled/closed
-int horizon_ps4_ime_poll(char *out_utf8, size_t max_bytes) {
-    if (!g_ime_active) return -1;
-    OrbisDialogStatus status = sceImeDialogGetStatus();
-    if (status == ORBIS_DIALOG_STATUS_RUNNING) {
-        return 0;
-    }
-    OrbisDialogResult res;
-    memset(&res, 0, sizeof(res));
-    sceImeDialogGetResult(&res);
+// 0 while typing, 1 with the text, -1 when it closed without one.
+int horizon_ps4_ime_poll(const uint16_t **text) {
+    if (!g_ime_open) return -1;
+    if (sceImeDialogGetStatus() == ORBIS_DIALOG_STATUS_RUNNING) return 0;
+    OrbisDialogResult result;
+    memset(&result, 0, sizeof(result));
+    int rc = sceImeDialogGetResult(&result);
     sceImeDialogTerm();
-    g_ime_active = 0;
-    if (res.endstatus == ORBIS_DIALOG_OK) {
-        utf16le_to_utf8(g_ime_buf, out_utf8, max_bytes);
-        return 1;
-    }
-    return -1;
+    g_ime_open = 0;
+    g_ime_text[IME_MAX] = 0;
+    *text = g_ime_text;
+    return rc == 0 && result.endstatus == ORBIS_DIALOG_OK ? 1 : -1;
+}
+
+// The keyboard goes away over the next frames: poll until it has.
+void horizon_ps4_ime_close(void) {
+    if (g_ime_open) sceImeDialogAbort();
 }
 
 int horizon_ps4_pad_set_lightbar(int handle, uint8_t r, uint8_t g, uint8_t b) {

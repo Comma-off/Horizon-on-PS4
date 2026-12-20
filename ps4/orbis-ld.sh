@@ -102,6 +102,7 @@ ld.lld \
   -lScePad \
   -lSceUserService \
   -lSceSystemService \
+  -lSceSysmodule \
   -lSceImeDialog \
   -lSceCommonDialog \
   -lSceNet \

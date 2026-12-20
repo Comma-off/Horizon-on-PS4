@@ -379,6 +379,7 @@ pub const RADIAL: &str = "pad.radial";
 pub mod fallback;
 mod radial_file;
 pub mod store;
+pub mod system_keyboard;
 pub use radial_file::{RadialMode, RadialStick, opener_refused};
 
 /// The `bindLayout` the settings file is written in. 1: the defaults of the binds list as they
@@ -719,7 +720,7 @@ impl GuideDetail {
 /// The on-screen keyboard A opens on a text field in focus mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TextKeyboard {
-    /// Steam's on a Steam Deck under Steam, else Horizon's.
+    /// Steam's on a Steam Deck under Steam, the system's own on a console, else Horizon's.
     #[default]
     Auto,
     Horizon,

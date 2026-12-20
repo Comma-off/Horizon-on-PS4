@@ -136,6 +136,7 @@ mod tests {
     use super::super::native_entity_refs::tests::with_client_game;
     use super::super::native_hooks::particle_count_tests::frame_scene;
     use super::*;
+    use horizon_client::gamepad::system_keyboard::{self, Answer, Request, SystemKeyboard};
     use horizon_client::chat::{ChatAbilities, ChatScreen, ChatVisibility};
     use horizon_client::{multiplayer, title};
     use mod_api::{ClientHost, Flow, Hooks, ModEntry, ScreenCharTypedPreEvent};
@@ -324,5 +325,55 @@ mod tests {
         let state = visit_box(&mut field, Some(&edited));
         assert_eq!(state.value, "a§b");
         assert_eq!((state.cursor, state.highlight), (1, 3));
+    }
+
+    /// A system's keyboard that answers with what the test says.
+    struct Scripted(Mutex<(Vec<(String, usize, bool)>, Option<Answer>, bool)>);
+    impl SystemKeyboard for Scripted {
+        fn open(&self, request: &Request<'_>) -> bool {
+            let opened = (request.text.to_owned(), request.max_length, request.lines);
+            self.0.lock().unwrap().0.push(opened);
+            true
+        }
+        fn poll(&self) -> Answer {
+            self.0.lock().unwrap().1.take().unwrap_or(Answer::Typing)
+        }
+        fn close(&self) {
+            self.0.lock().unwrap().2 = true;
+        }
+    }
+    static SCRIPTED: Scripted = Scripted(Mutex::new((Vec::new(), None, false)));
+
+    /// A console's keyboard starts from the focused field's text and gives the whole of it back,
+    /// within the field's limit; closing it changes nothing, and a field that goes away takes it
+    /// along.
+    #[test]
+    #[ignore = "daily"]
+    fn the_systems_keyboard_edits_the_focused_box() {
+        system_keyboard::register(&SCRIPTED).unwrap();
+        let answer = |answer| SCRIPTED.0.lock().unwrap().1 = Some(answer);
+        with_client_game(|game| {
+            let _event_loop = frame_scene(game);
+            game.screen = Screen::Social;
+            game.social.search.set_value("ste");
+            game.pad_open_keyboard();
+            let opened = SCRIPTED.0.lock().unwrap().0.pop();
+            assert_eq!(opened, Some(("ste".into(), 16, false)));
+            game.pad_system_keyboard_answer();
+            assert_eq!(game.social.search.value, "ste", "still typing");
+            answer(Answer::Done("a name far too long for it".into()));
+            game.pad_system_keyboard_answer();
+            assert_eq!(game.social.search.value, "a name far too l");
+
+            game.pad_open_keyboard();
+            answer(Answer::Closed);
+            game.pad_system_keyboard_answer();
+            assert_eq!(game.social.search.value, "a name far too l");
+
+            game.pad_open_keyboard();
+            game.screen = Screen::Playing;
+            game.pad_system_keyboard_answer();
+            assert!(SCRIPTED.0.lock().unwrap().2, "its field is gone");
+        });
     }
 }

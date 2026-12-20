@@ -138,6 +138,13 @@ struct StickScrolled {
     amount: Option<f32>,
 }
 
+/// The system's keyboard while it is open.
+struct SystemTyping {
+    screen: Screen,
+    /// Its text replaces the field's, which it started from; else it is typed into it.
+    replaces: bool,
+}
+
 #[derive(Default)]
 pub(super) struct MenuCursor {
     /// Where the pad put the pointer (GUI pixels); `None` while the mouse
@@ -199,6 +206,8 @@ pub(super) struct MenuCursor {
     /// Steam's keyboard asked for over this screen: the `xdg-open` still dispatching the link.
     /// If it fails, Horizon's keyboard opens instead (`pad_steam_keyboard_answer`).
     steam_keyboard: Option<(std::process::Child, Screen)>,
+    /// The system's keyboard, open over this screen's field.
+    system_keyboard: Option<SystemTyping>,
     /// The keyboard drives the focus (`key_focus`: Tab, the arrows, Enter):
     /// focus mode whatever the screen, the OS pointer shown.
     pub(super) keyboard: bool,
@@ -1435,6 +1444,7 @@ impl Game<'_> {
             .map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.05));
         self.pad.menu.last_poll = Some(now);
         self.key_focus_frame();
+        self.pad_system_keyboard_answer();
         let in_menu =
             self.pad_in_menu() && (self.settings.controller.enabled || self.pad.menu.keyboard);
         if !in_menu {
@@ -2109,7 +2119,7 @@ impl Game<'_> {
     /// Open the on-screen keyboard over the focused field: Horizon's, or
     /// Steam's on a Steam Deck (`steam://open/keyboard`, which types into
     /// the window like a real keyboard).
-    fn pad_open_keyboard(&mut self) {
+    pub(super) fn pad_open_keyboard(&mut self) {
         // Without xdg-open (macOS, Windows), Horizon's keyboard instead.
         if gamepad::steam_keyboard(self.settings.controller.keyboard)
             && let Ok(child) = std::process::Command::new("xdg-open")
@@ -2122,7 +2132,105 @@ impl Game<'_> {
             self.pad.menu.steam_keyboard = Some((child, self.screen));
             return;
         }
+        if self.pad_open_system_keyboard() {
+            return;
+        }
         self.pad_open_horizon_keyboard();
+    }
+
+    /// Whether the system's keyboard opened over the focused field. It starts from the field's
+    /// text where the game can read that, and then replaces it. Anywhere else (a sign, a book, a
+    /// dialog, the options) it starts empty, and what it gives is typed at the caret.
+    fn pad_open_system_keyboard(&mut self) -> bool {
+        use gamepad::system_keyboard::{Request, keyboard};
+        let Some(system) = keyboard(self.settings.controller.keyboard) else {
+            return false;
+        };
+        let covered = self.dialog_open()
+            || self.prompt_open()
+            || self.active_editor_overlay().is_some()
+            || self.pad_mod_field_focused();
+        let mut field = None;
+        if !covered {
+            self.with_focused_text_edit(|_, focused| {
+                field.clone_from(focused);
+                false
+            });
+        }
+        let request = Request {
+            text: field.as_ref().map_or("", |f| f.value.as_str()),
+            max_length: field.as_ref().map_or(1024, |f| f.max_length),
+            lines: self.pad_enter_keeps_typing(),
+        };
+        let opened = system.open(&request);
+        if opened {
+            self.pad.menu.system_keyboard = Some(SystemTyping {
+                screen: self.screen,
+                replaces: field.is_some(),
+            });
+        }
+        opened
+    }
+
+    /// Each poll: whether the system's keyboard is done, or its field went away (dying with chat
+    /// open).
+    pub(super) fn pad_system_keyboard_answer(&mut self) {
+        use gamepad::system_keyboard::{Answer, keyboard};
+        let Some(typing) = &self.pad.menu.system_keyboard else {
+            return;
+        };
+        let (screen, replaces) = (typing.screen, typing.replaces);
+        let Some(system) = keyboard(self.settings.controller.keyboard) else {
+            self.pad.menu.system_keyboard = None;
+            return;
+        };
+        if self.screen != screen || !self.pad_has_typing_screen() {
+            self.pad.menu.system_keyboard = None;
+            system.close();
+            return;
+        }
+        let text = match system.poll() {
+            Answer::Typing => return,
+            Answer::Done(text) => Some(text),
+            Answer::Closed => None,
+        };
+        self.pad.menu.system_keyboard = None;
+        self.pad.menu.osk_dismissed = true;
+        if let Some(text) = text {
+            self.pad_system_text(&text, replaces);
+        }
+    }
+
+    /// What the system's keyboard gave, into the focused field. Its Done sends chat and finishes a
+    /// sign, which have nothing else to fill in; any other screen waits for its own buttons.
+    fn pad_system_text(&mut self, text: &str, replaces: bool) {
+        if replaces {
+            self.with_focused_text_edit(|_, field| {
+                if let Some(field) = field {
+                    field.value = text.to_owned();
+                    field.cursor = text.chars().count();
+                    field.highlight = field.cursor;
+                }
+                true
+            });
+        } else {
+            for (i, line) in text.split('\n').enumerate() {
+                if i > 0 {
+                    self.text_entry(TextEntry::Enter);
+                }
+                if !line.is_empty() {
+                    self.text_entry(TextEntry::Text(line));
+                }
+            }
+        }
+        match self.active_editor_overlay() {
+            _ if self.dialog_open() || self.prompt_open() => {}
+            Some(EditorOverlay::Sign) => self.pad_osk_done_lines(),
+            None if self.screen == Screen::Chat && self.title.is_none() => {
+                self.text_entry(TextEntry::Enter);
+            }
+            _ => {}
+        }
     }
 
     /// Each poll: the link to Steam's keyboard came back. When nothing took it (`xdg-open`

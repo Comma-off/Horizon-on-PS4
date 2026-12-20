@@ -1,13 +1,14 @@
 //! PlayStation 4 (Orbis OS) hardware integration layer for Horizon-on-PS4:
 //! - Storage layout (`/data/horizon`, `/mnt/usb0/horizon`, `/mnt/usb1/horizon`, `/app0`)
 //! - DualShock 4 (`libScePad`) controller backend (`FallbackBackend`), rumble, and RGB lightbar
-//! - System On-Screen Keyboard (`libSceImeDialog`) trigger & polling
+//! - The system's on-screen keyboard (`libSceImeDialog`, [`keyboard`])
 //! - Audio output (`libSceAudioOut`) 48,000 Hz 16-bit stereo PCM helper
 //! - System notifications (`sceKernelSendNotificationRequest`) and clean exit
 //!   (`sceSystemServiceLoadExec`)
 //! - First start: Microsoft sign-in and the player's own game files from Mojang ([`setup`])
 
 pub mod home;
+pub mod keyboard;
 pub mod setup;
 
 use horizon_client_input::gamepad::{self, Button, PadState};
@@ -44,6 +45,8 @@ pub const ORBIS_PAD_BUTTON_CIRCLE: u32 = 0x2000;
 pub const ORBIS_PAD_BUTTON_CROSS: u32 = 0x4000;
 pub const ORBIS_PAD_BUTTON_SQUARE: u32 = 0x8000;
 pub const ORBIS_PAD_BUTTON_TOUCH_PAD: u32 = 0x0010_0000;
+/// Not a button: the system keeps the pad to itself.
+pub const ORBIS_PAD_INTERCEPTED: u32 = 0x8000_0000;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,12 +79,6 @@ unsafe extern "C" {
     fn horizon_ps4_audio_open(samples_per_grain: i32) -> i32;
     fn horizon_ps4_audio_output(handle: i32, pcm_stereo: *const i16) -> i32;
     fn horizon_ps4_audio_close(handle: i32);
-    fn horizon_ps4_ime_open(
-        user_id: u32,
-        title: *const core::ffi::c_char,
-        initial_text: *const core::ffi::c_char,
-        max_len: u32,
-    ) -> i32;
 }
 
 #[cfg(target_vendor = "sony")]
@@ -202,8 +199,13 @@ impl gamepad::fallback::FallbackBackend for DualShock4Backend {
             };
             let rc = unsafe { horizon_ps4_pad_read(handle, &mut raw) };
             if rc == 0 && raw.connected != 0 {
+                let held = raw.buttons & !ORBIS_PAD_INTERCEPTED != 0;
+                let state = match keyboard::takes_pad(held) {
+                    true => PadState::default(),
+                    false => map_raw_pad_state(&raw),
+                };
                 return Some((
-                    map_raw_pad_state(&raw),
+                    state,
                     Some("Sony DualShock 4 (ScePad)".to_owned()),
                 ));
             }
@@ -267,6 +269,7 @@ pub fn init() {
         }
         let _ = now_millis();
         let _ = gamepad::fallback::register(&DUALSHOCK4_BACKEND);
+        let _ = gamepad::system_keyboard::register(&keyboard::ORBIS);
     });
 }
 
@@ -310,26 +313,6 @@ pub fn notify(message: &str) {
     }
     #[cfg(not(target_vendor = "sony"))]
     log::info!("[PS4 Toast] {message}");
-}
-
-/// Open the PS4 system On-Screen Keyboard (`SceImeDialog`).
-pub fn open_ime(title: &str, initial_text: &str, max_len: u32) -> bool {
-    #[cfg(target_vendor = "sony")]
-    {
-        let uid = USER_ID.load(Ordering::Relaxed).max(1) as u32;
-        let Ok(c_title) = CString::new(title) else {
-            return false;
-        };
-        let Ok(c_init) = CString::new(initial_text) else {
-            return false;
-        };
-        unsafe { horizon_ps4_ime_open(uid, c_title.as_ptr(), c_init.as_ptr(), max_len) == 0 }
-    }
-    #[cfg(not(target_vendor = "sony"))]
-    {
-        let _ = (title, initial_text, max_len);
-        false
-    }
 }
 
 /// Terminate the PS4 process cleanly via `sceSystemServiceLoadExec("exit", NULL)`.

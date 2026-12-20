@@ -669,6 +669,14 @@ opens otherwise. When `xdg-open` reports that nothing took the link, Horizon's
 keyboard opens over the same screen. A link that went through can't say whether
 Steam showed its keyboard.
 
+A platform crate can register the system's own keyboard
+(`horizon_client_input::gamepad::system_keyboard`), and Auto then opens that one.
+`horizon-ps4` registers the PS4's. It edits a whole text: it starts from the
+focused field's and replaces it. On a sign, a book's page, a dialog's input or an
+options field it starts empty, and its text is typed at the caret. Its Done sends
+chat and finishes a sign, and only fills in any other field. Closing it changes
+nothing. Horizon's keyboard opens when the system's can't.
+
 ### Screens covered
 
 Both modes send the same pointer events, but neither reaches everything. Focus mode
