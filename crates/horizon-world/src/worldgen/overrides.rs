@@ -213,6 +213,14 @@ pub struct WorldgenOverrides {
     /// Tag bundle name → (tag id, pack id, tag file text), lowest pack first.
     tags: BTreeMap<String, Vec<(String, String, String)>>,
 }
+/// Gson's reader skips one at the start of a file.
+fn without_byte_order_mark(json: String) -> String {
+    match json.strip_prefix('\u{feff}') {
+        Some(rest) => rest.to_owned(),
+        None => json,
+    }
+}
+
 impl WorldgenOverrides {
     /// Lazy gzip NBT entries, retaining their source generation for cache identity.
     pub fn templates(&self) -> &BTreeMap<String, horizon_assets::resource_source::Resource> {
@@ -235,7 +243,7 @@ impl WorldgenOverrides {
         self.entries
             .entry(bundle.to_owned())
             .or_default()
-            .insert(id.to_owned(), json);
+            .insert(id.to_owned(), without_byte_order_mark(json));
     }
     /// A mod's level: called before any pack's file, so a pack's replaces it.
     pub fn add_mod_dimension(&mut self, dimension: &ModDimension) {
@@ -276,7 +284,7 @@ impl WorldgenOverrides {
         self.tags.entry(bundle.to_owned()).or_default().push((
             id.to_owned(),
             pack.to_owned(),
-            json,
+            without_byte_order_mark(json),
         ));
     }
     /// The file `file` (`data/<ns>/...`, relative to the pack root) of the
@@ -565,6 +573,16 @@ impl WorldgenOverrides {
 
 #[cfg(test)]
 mod tests {
+
+    /// Gson skips a byte-order mark at the start of a file, which some editors write.
+    #[test]
+    fn a_byte_order_mark_is_not_part_of_the_file() {
+        let mut ov = super::WorldgenOverrides::default();
+        ov.set("biomes", "t:marked", "\u{feff}{}".into());
+        ov.add_tag("biome_tags", "t:marked", "file/t", "\u{feff}[]".into());
+        assert_eq!(ov.entries["biomes"]["t:marked"], "{}");
+        assert_eq!(ov.tags["biome_tags"][0].2, "[]");
+    }
 
     /// A level's id is a folder under the world: nothing may climb out of it or name nothing.
     #[test]

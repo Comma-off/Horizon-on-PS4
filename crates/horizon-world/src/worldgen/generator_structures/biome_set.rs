@@ -38,10 +38,13 @@ impl crate::holder_set::HolderLookup for StructureBiomes<'_> {
         "minecraft:worldgen/biome".to_owned()
     }
     fn entry(&self, id: &str) -> Result<Vec<BiomeId>, String> {
-        Ok(self.0.biome_id(id).into_iter().collect())
+        // A pack may write `forest` for `minecraft:forest`.
+        let key = horizon_core::identifier::parse_or_keep(id);
+        Ok(self.0.biome_id(&key).into_iter().collect())
     }
     fn tag(&self, tag: &str) -> Result<Vec<BiomeId>, String> {
-        let members = self.0.biome_tags.get(tag).into_iter().flatten();
+        let key = horizon_core::identifier::parse_or_keep(tag);
+        let members = self.0.biome_tags.get(&key).into_iter().flatten();
         Ok(members.filter_map(|biome| self.0.biome_id(biome)).collect())
     }
     fn all(&self) -> Result<Vec<BiomeId>, String> {

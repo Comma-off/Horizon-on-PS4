@@ -14,6 +14,7 @@ use crate::{
     },
 };
 use horizon_core::{
+    identifier::parse_or_keep,
     density::{Beardifier, JigsawJunction, RigidPiece, StructureBounds, TerrainAdjustment},
     position::{BlockPos, ChunkPos},
     random::{LegacyRandom, PositionalRandom, RandomSource, WorldgenRandom},
@@ -548,7 +549,9 @@ impl StructureRegistry {
                     .as_i64()
                     .filter(|w| (1..=i64::from(i32::MAX)).contains(w))
                     .ok_or(DecodeError::Field("structure set positive int weight"))?;
-                if let Some(definition) = entry["structure"].as_str().and_then(index) {
+                if let Some(definition) = entry["structure"]
+                    .as_str()
+                    .and_then(|name| index(&parse_or_keep(name))) {
                     structures.push((definition, weight as i32));
                 }
             }
@@ -570,7 +573,7 @@ impl StructureRegistry {
                 },
                 exclusion: p.get("exclusion_zone").map(|z| {
                     (
-                        z["other_set"].as_str().unwrap_or_default().to_owned(),
+                        parse_or_keep(z["other_set"].as_str().unwrap_or_default()),
                         z["chunk_count"].as_i64().unwrap_or(0) as i32,
                     )
                 }),
@@ -2408,6 +2411,26 @@ mod tests {
         assert!(!rings.allows(50_000, 0));
         let open = RingSections::decode(&json!({"distance_to_first_ring": 80, "thickness": 96}));
         assert!(open.allows(464, 0));
+    }
+
+    #[test]
+    fn a_sets_ids_may_leave_the_namespace_out() {
+        let r = registry(
+            &[(
+                "minecraft:hut",
+                json!({"type": "minecraft:igloo", "biomes": []}),
+            )],
+            &[(
+                "t:huts",
+                json!({"structures": [{"structure": "hut", "weight": 1}],
+                    "placement": {"type": "minecraft:random_spread", "spacing": 24,
+                        "separation": 8, "salt": 1,
+                        "exclusion_zone": {"other_set": "villages", "chunk_count": 16}}}),
+            )],
+        );
+        assert_eq!(r.sets[0].structures, [(0, 1)]);
+        let zone = Some(("minecraft:villages".to_owned(), 16));
+        assert_eq!(r.sets[0].exclusion, zone);
     }
 
     #[test]

@@ -422,3 +422,15 @@ fn a_mod_feature_reads_dimension_and_seed_during_decoration() {
         }
     });
 }
+
+/// A structure may name its biomes and tags without `minecraft:`, as vanilla reads any id.
+#[test]
+#[ignore = "daily"]
+fn a_structures_biomes_may_leave_the_namespace_out() {
+    let data = generator(1).pipeline.data().clone();
+    let set = |value| data.structure_biome_set(&value).unwrap();
+    let short = set(serde_json::json!(["birch_forest", "#is_ocean"]));
+    assert!(short.contains(&data.biome_id("minecraft:birch_forest").unwrap()));
+    assert!(short.contains(&data.biome_id("minecraft:deep_ocean").unwrap()));
+    assert!(!short.contains(&data.biome_id("minecraft:plains").unwrap()));
+}
