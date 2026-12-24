@@ -25,7 +25,7 @@ Tested on a PS4 Pro with firmware 13.52 and GoldHEN. No other console or firmwar
 | DualShock 4 | Works |
 | Sound | Works |
 | Getting the game files on the console | Works in a test |
-| Microsoft account sign-in on the console | Written, needs Mojang's approval of the app |
+| Microsoft account sign-in on the console | Mojang approved the app on 2026-12-22. Not yet tried with a real account |
 | Quick loading after the first start | Works: about 10 seconds |
 | The PS4's own on-screen keyboard | Works, tried in chat |
 | Home screen | Works |
@@ -94,8 +94,9 @@ JOBS=2 ps4/build.sh    # fewer compilers at once, for a PC that lags or runs out
 Add `--pkg` to make an installable package as well. The results go to `.local/ps4-out/`.
 
 For a package that can download the game files, put the facts archive (see
-[preparing without Java](docs/prepare-without-java.md)) at `.local/horizon-facts-26.3.zip`, and set
-`HORIZON_PS4_MSA_CLIENT_ID` to your own Azure app's ID. Horizon's ID is [not for ports](docs/forking.md).
+[preparing without Java](docs/prepare-without-java.md)) at `.local/horizon-facts-26.3.zip`. Packages sign in
+through this project's own Azure app, which Mojang approved. A fork of this project sets
+`HORIZON_PS4_MSA_CLIENT_ID` to its own app's ID; Horizon's ID is [not for ports](docs/forking.md).
 
 Try the hello app and then the smoke test on a console first. The smoke test checks files, threads, memory and
 graphics one by one, shows each step on the screen, and writes it to `/data/horizon/logs/smoke.txt`.

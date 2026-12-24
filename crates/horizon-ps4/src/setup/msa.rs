@@ -17,10 +17,14 @@ pub const DOES_NOT_OWN: &str = "This account doesn't own Minecraft: Java Edition
 /// The game uses one Minecraft token for a whole session, so one with less left is renewed.
 const RENEW_BEFORE: u64 = 3600;
 
-/// This port's own Azure app. Its name differs from Horizon's variable on purpose: a fork may not
-/// sign players in as Horizon (docs/forking.md).
+/// This port's own Azure app, "Horizon on PS4", on Mojang's allow list since 2026-12-22. A client
+/// ID is public. Its variable differs from Horizon's on purpose: a fork may not sign players in as
+/// Horizon (docs/forking.md), and a fork of this port sets its own.
+const CLIENT_ID: &str = "856d5ce9-b28a-45c1-9ee1-7e4f1ced832f";
+
 pub fn client_id() -> Option<&'static str> {
-    option_env!("HORIZON_PS4_MSA_CLIENT_ID").map(str::trim).filter(|id| !id.is_empty())
+    let id = option_env!("HORIZON_PS4_MSA_CLIENT_ID").unwrap_or(CLIENT_ID).trim();
+    (!id.is_empty()).then_some(id)
 }
 
 /// The services, or a mock in tests.
