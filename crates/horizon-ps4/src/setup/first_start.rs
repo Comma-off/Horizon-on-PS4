@@ -212,6 +212,7 @@ impl Setup<'_> {
                 &format!("      {}", code.user_code),
                 "",
                 "3. Sign in with the account that owns Minecraft: Java Edition.",
+                "   If the page stays blank, try another browser or your phone.",
                 "",
                 "This screen goes on by itself.",
                 "",

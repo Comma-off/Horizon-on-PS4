@@ -25,12 +25,13 @@ Tested on a PS4 Pro with firmware 13.52 and GoldHEN. No other console or firmwar
 | DualShock 4 | Works |
 | Sound | Works |
 | Getting the game files on the console | Works in a test |
-| Microsoft account sign-in on the console | Mojang approved the app on 2026-12-22. Not yet tried with a real account |
+| Code mods (WebAssembly) | Work: tried with Not Enough Tooltips, through an interpreter. The first start after installing one takes longer |
+| Microsoft account sign-in on the console | Works (Mojang approved the app on 2026-12-22) |
 | Quick loading after the first start | Works: about 10 seconds |
 | The PS4's own on-screen keyboard | Works, tried in chat |
 | Home screen | Works |
 | Shader packs | Can be downloaded in the launcher: 13 that looked right on a PC. Downloading works on a console; playing with one is not yet tried |
-| Downloading Horizon's mods | Works for mods without code |
+| Downloading Horizon's mods | Works for mods without code; code mods go into `horizon-mods` by hand for now |
 | Content from Fabric mods | Works for the two tried on a console, Terralith and Towns and Towers. 100 in a test on a PC, see [Mods](#mods) |
 
 ## What you will need
